@@ -71,12 +71,27 @@ test "a 423 from anything locks it, forgets what was shown and closes what's ope
     assert s.bridge.film == Order { n: 2, body: "" }
 }
 
+test "a video's descriptor refused while its copy is kept: locked, signed out, or no longer there, each says so" {
+    let locked = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut locked, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut locked, told("media", 423, ""), mut web.Cmds.new<Msg>())
+    assert locked.locked && locked.has_passkey && locked.viewer == .Closed
+    let out = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut out, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut out, told("media", 401, ""), mut web.Cmds.new<Msg>())
+    assert out.locked && out.load == .SignedOut
+    let gone = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
+    on(mut gone, .Show(0), mut web.Cmds.new<Msg>())
+    on(mut gone, told("media", 403, ""), mut web.Cmds.new<Msg>())
+    assert !gone.locked && gone.viewer == .Closed && gone.said == "That video isn't there any more."
+}
+
 test "a video plays streamed with its tools and the part to save, a photo opens from its original, and they step either way" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z"), item("p", "hill.jpg", "photo", "2026-12-31T18:00:00Z")])
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     let film = std.json.decode<Film>(s.bridge.film.body)?
     assert film.stream && film.link.is_empty() && film.path == "/api/vault/items/v/media?use=stream" && !film.before && film.after
-    assert film.actions[0].key == "clip" && film.tools.len() == 2
+    assert film.actions[0].key == "clip" && film.tools.len() == 3 && film.tools[1].key == "save"
     on(mut s, told("step", 0, "1"), mut web.Cmds.new<Msg>())
     assert s.viewer == .Photo("p") && s.bridge.film == Order { n: 2, body: "" } && requests(s, 0) == ["GET /api/vault/items/p/file"]
     on(mut s, .Original(reply(200u16, "{\"url\":\"https://bucket.example.com/p\"}")), mut web.Cmds.new<Msg>())

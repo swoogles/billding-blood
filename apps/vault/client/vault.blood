@@ -447,7 +447,7 @@ priv fn State.extend(mut s: State, items: Vec<Item>) {
 /// Opens item `i`: a photo in the photo viewer, from a link to its original, or a video in the player, streamed.
 pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
     let .Some(item) = s.known.items.get_cloned(i) else { return }
-    let tools = viewer_tools()
+    let tools = video_tools()
     if item.kind == "video" {
         if s.viewer is .Photo(_) { s.bridge.photo.again("") }
         s.viewer = .Film(item.id.clone())
@@ -464,6 +464,9 @@ pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
 
 /// What a viewer offers to do with what it shows.
 pub fn viewer_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "delete", label: "Delete" }] }
+
+/// What a video's viewer offers: sharing, keeping a copy on this device (keep.js, V13), then deleting.
+pub fn video_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "save", label: "Save to device" }, Action { key: "delete", label: "Delete" }] }
 
 /// Sends the files adapter.js holds under `handle`, as originals.
 priv fn State.send(mut s: State, handle: str, about: str) {
@@ -532,6 +535,12 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
         "shared" => {
             if t.body == "shown" { s.ask = if s.link_invited { .Invited(s.link.clone()) } else { .Copy(s.link.clone()) } }
             else if t.body == "copied" { s.say("Link copied. ${s.link_about}") }
+        },
+        // A video's descriptor (or its stream) was refused as keep.js asked for it: locked, signed out, or no longer there.
+        "media" => {
+            if t.status == 423 { s.lock_up(); s.has_passkey = true }
+            else if t.status == 401 { s.lock_up(); s.load = .SignedOut }
+            else { s.hide(); s.say("That video isn't there any more.") }
         },
         "shared-in" => {
             let .Ok(got) = try std.json.decode<SharedIn>(t.body) else { return }

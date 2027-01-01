@@ -66,7 +66,8 @@ const pushAt = path => `http://127.0.0.1:${pusher.address().port}${path}`
 
 // A bucket that takes and gives only by a link signed as S3 would have it, for what the link says. `held` is what's in it, by key;
 // `slow` holds each upload up for a while, and `refuse` is how many to break off. While `halfway` is part of a key, that file is given
-// only half at a time, the rest once `halfway` changes. A link past its X-Amz-Expires is refused, and so is any signed before
+// only half at a time, the rest once `halfway` changes (a ranged read gets its 206 the same way). A link past its X-Amz-Expires is
+// refused, and so is any signed before
 // `signedAfter` (ms), which is how a test makes every link out so far run out at once. `ranges` counts 206 responses started.
 const held = new Map(), KEEPER = { key: 'test', secret: 'test-secret' }
 const uploads = new Map()
@@ -134,9 +135,9 @@ function bucketStats(key) {
 }
 const resetBucketStats = key => key === undefined ? transfers.clear() : transfers.delete(key)
 
-function giveHalfway(r, bytes, part, write, end) {
+function giveHalfway(r, bytes, part, write, end, status = 200) {
   r.setHeader('content-length', bytes.length)
-  r.writeHead(200)
+  r.writeHead(status)
   const half = Math.floor(bytes.length / 2)
   write(bytes.subarray(0, half))
   const rest = setInterval(() => { if (hold.halfway !== part) { clearInterval(rest); end(bytes.subarray(half)) } }, 50)
@@ -186,7 +187,7 @@ const keeper = http.createServer((q, r) => {
     }
     const write = (chunk, done) => r.write(chunk, written(chunk, done))
     const end = chunk => r.end(chunk, written(chunk))
-    if (q.method === 'GET' && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, bytes, hold.halfway, write, end)
+    if (q.method === 'GET' && !range && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, bytes, hold.halfway, write, end)
     r.setHeader('accept-ranges', 'bytes')
     let body = bytes, status = 200
     if (q.method === 'GET' && range) {
@@ -197,6 +198,8 @@ const keeper = http.createServer((q, r) => {
       body = bytes.subarray(from, to + 1)
       r.setHeader('content-range', `bytes ${from}-${to}/${bytes.length}`)
     }
+    // A ranged read can be held half way as a whole file is (above): its 206 and Content-Range go out first.
+    if (q.method === 'GET' && range && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, body, hold.halfway, write, end, status)
     const cut = hold.interruptAfter.get(key)
     if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length) {
       hold.interruptAfter.delete(key)

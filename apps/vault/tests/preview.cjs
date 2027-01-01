@@ -68,6 +68,8 @@ const tiles = p => p.evaluate(() => [...document.querySelectorAll('button.tile')
 }))
 const shows = (p, ...names) => async () => { const all = (await tiles(p)).map(t => t.name); return names.every(n => all.includes(n)) }
 const open = (p, name) => p.locator(`button.tile:has(img[alt="${name}"])`).click()
+// A video's choices (keep.js) come up first: Watch now plays it streamed, as asked for.
+const watchNow = p => p.locator('dialog#keep').getByRole('button', { name: 'Watch now', exact: true }).click()
 const said = p => p.evaluate(() => document.getElementById('said')?.innerText ?? '')
 
 run(async person => {
@@ -135,6 +137,7 @@ run(async person => {
   }))
   await shot(p, 'vault-next-photo')
   await p.keyboard.press('ArrowLeft')
+  await watchNow(p)
   await until('the arrow keys step to the video, which plays streamed from the bucket', () => p.evaluate(() => {
     const v = document.querySelector('#film video')
     return !document.getElementById('photos').open && v && !v.paused && v.currentTime > .3 && v.src.startsWith('http')
@@ -169,7 +172,8 @@ run(async person => {
   await until('an unlock that ran out locks the page, showing nothing', async () => await has(p, 'Unlock with fingerprint')() && !(await tiles(p)).length)
   await moved(p)
 
-  await signOut(p)
+  // Signing out clears this browser's copies first, then goes on; the page waits for that to land.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), signOut(p)])
   await p.goto(ORIGIN + HOME)
   await until('signed out, it shows nothing of the vault', has(p, 'Sign in to open the family vault.'))
   check('nothing went wrong on the server', serverErrors().length === 0, serverErrors())
@@ -181,6 +185,7 @@ const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.que
 // A looped part of a video is kept as a clip of its own, named in a form over the player, and shown on the timeline while it's made.
 async function clip(p) {
   await open(p, 'bars.webm')
+  await watchNow(p)
   await until('the player is ready', () => film(p, 'v?.readyState > 0'), LONG)
   await film(p, 'v.pause() ?? (v.currentTime = 6)')
   await inFilm(p, 'Loop: start here')
@@ -204,6 +209,7 @@ async function clip(p) {
 // clipboard here, it's shown to copy. Shared links lists it, and stops it.
 async function sharing(p) {
   await open(p, 'bars.webm')
+  await watchNow(p)
   const made = p.waitForResponse(r => r.url().endsWith('/links') && r.request().method() === 'POST')
   await inFilm(p, 'More')
   await inFilm(p, 'Share')
@@ -227,6 +233,7 @@ async function sharing(p) {
 // Delete puts it in the trash, from the viewer; Restore puts it back. Next steps through on the way.
 async function trash(p) {
   await open(p, 'bars.webm')
+  await watchNow(p)
   await inFilm(p, 'More')
   await inFilm(p, 'Next')
   await until('Next steps to the photo', () => p.evaluate(() => document.getElementById('photos').open && document.getElementById('photos').innerText.includes('portrait.png')))

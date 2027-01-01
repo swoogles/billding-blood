@@ -62,6 +62,8 @@ async function fingerprint(p) {
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('button.tile')].map(b => b.querySelector('img')?.alt ?? b.querySelector('.name')?.textContent ?? ''))
 const shows = (p, ...names) => async () => { const all = await tiles(p); return names.every(n => all.includes(n)) }
 const open = (p, name) => p.locator(`button.tile:has(img[alt="${name}"]), button.tile:has(.name:text-is("${name}"))`).click()
+// A video's choices (keep.js) come up first: Watch now plays it streamed, as asked for.
+const watchNow = p => p.locator('dialog#keep').getByRole('button', { name: 'Watch now', exact: true }).click()
 const sheet = p => p.locator('dialog.sheet').allInnerTexts().then(t => t.join('\n'))
 const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true }).click()
 const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
@@ -70,6 +72,7 @@ const count = q => Number(sql(q))
 // Opens the video's Share form, from its player's More.
 async function shareForm(p) {
   await open(p, 'bars.webm')
+  await watchNow(p)
   await until('the player is ready', () => film(p, 'v?.readyState > 0'), LONG)
   await inFilm(p, 'More')
   await inFilm(p, 'Share')
@@ -168,6 +171,7 @@ run(async person => {
   await press(p, 'Shared links')
   await until('the public link is listed too', has(p, 'Shared by', 'Stop sharing', 'Shared with cy@example.com'))
 
-  await signOut(p)
+  // Signing out clears this browser's copies first, then goes on; the page waits for that to land.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), signOut(p)])
   check('nothing went wrong on the server', serverErrors().length === 0, serverErrors())
 }, 150_000)

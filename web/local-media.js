@@ -359,3 +359,8 @@ export async function remove(d) {
 export async function clearAccount(account) {
   for (const rec of await every()) if (rec.account === account && rec.origin === location.origin) await discard(rec.key)
 }
+
+// The accounts with a copy or a partial on this origin, so sign-out can clear each one after a reload too.
+export async function accountsKept() {
+  return [...new Set((await every()).filter(rec => rec.origin === location.origin).map(rec => rec.account))]
+}

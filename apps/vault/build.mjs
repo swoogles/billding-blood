@@ -13,7 +13,8 @@ if (process.argv[2] === 'test') {
 // Nothing of the vault is kept by its worker: no reads (`kept` is empty), and the bucket's links are another site's. What the page's
 // JS does is the canvas page's own modules, unchanged.
 await next({ app: 'vault', name: 'Vault', css: 'vault.css', kept: [], extra: site => {
-  for (const f of ['passkey', 'thumbs', 'files', 'sending', 'awake', 'photos', 'film', 'counts']) fs.copyFileSync(`web/${f}.js`, `${site}/${f}.js`)
+  // Keeping a video on this device (V13): the copy store and its transfer, for both viewers (apps/vault/public/keep.js).
+  for (const f of ['passkey', 'thumbs', 'files', 'sending', 'awake', 'photos', 'film', 'counts', 'local-media', 'media-transfer']) fs.copyFileSync(`web/${f}.js`, `${site}/${f}.js`)
   // The shared player's look, for a recipient's page (server/vault_grants.blood, apps/vault/public/watch.js), as the canvas page has it.
   fs.copyFileSync('web/page.css', `${site}/page.css`)
 } })

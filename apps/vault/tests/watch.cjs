@@ -43,6 +43,8 @@ const inLoop = (s, a, b) => s.min >= a - .1 && s.max <= b + .25
 // A member's video, from the timeline: its player open over the page and ready.
 async function openVideo(p) {
   await p.locator('button.tile', { hasText: 'bars.webm' }).first().click()
+  // Its choices come up first (keep.js): Watch now streams it, as asked for.
+  await p.locator('dialog#keep').getByRole('button', { name: 'Watch now', exact: true }).click()
   await until('the player is ready', () => p.evaluate(() => document.querySelector('#film video')?.readyState > 0), LONG * 2)
 }
 
@@ -156,6 +158,8 @@ run(async person => {
   // Save downloads the original, as its name, from a link of its own; it's the only thing the page does with the bytes.
   const downloading = bo.waitForEvent('download', { timeout: LONG * 2 })
   await bo.locator('#save').click()
+  await bo.locator('dialog#keep').getByRole('button', { name: 'Download', exact: true }).click()
+  await bo.locator('dialog#keep').getByRole('button', { name: 'Close', exact: true }).click()
   const saved = await downloading
   check('Save downloads the original under its name, and the page stays put', saved.suggestedFilename() === 'bars.webm' && bo.url().endsWith(watch), saved.suggestedFilename())
 

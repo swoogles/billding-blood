@@ -10,3 +10,15 @@ main button#watch { background: var(--purple); border-color: var(--purple); colo
 main button:disabled { opacity: .5 }
 /* The player's More sheet is the member's (sharing, tools, counts); a recipient's has nothing in it. */
 #film .more { display: none }
+/* Save to device's panel (keep.js): a dialog over the page, with its choices as buttons. */
+dialog#keep { box-sizing: border-box; width: min(520px, calc(100% - 32px)); max-height: 90dvh; padding: 20px; border: 0; border-radius: 16px; background: var(--card); color: var(--ink); font: 16px system-ui, sans-serif }
+dialog#keep::backdrop { background: #0006 }
+dialog#keep h2 { margin: 0 0 4px; font-size: 22px; overflow-wrap: anywhere }
+dialog#keep p { margin: 8px 0 0; color: var(--soft) }
+dialog#keep .status { color: var(--ink) }
+dialog#keep .where { font-size: 14px }
+dialog#keep progress { width: 100%; margin-top: 12px }
+dialog#keep .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
+dialog#keep button { min-height: 44px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit }
+dialog#keep button.primary { background: var(--purple); border-color: var(--purple); color: #fff }
+dialog#keep button:disabled { opacity: .5 }

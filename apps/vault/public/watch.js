@@ -1,8 +1,10 @@
 // The page a named recipient gets for one video (V12, /watch/{grant}): the shared player (web/film.js) on it, Watch, and Save to device
-// with its size. It's plain JS, as adapter.js is, because there's no island here: nothing of the vault is kept on the device, and the
-// only requests are for this video's own descriptor and its links (GET /api/vault/received/{grant}/media). A link that's refused for
-// good, after a revocation or at the grant's end, stops the video and says so. Nothing about anyone else is asked for or shown.
+// with its size. It's plain JS, as adapter.js is, because there's no island here. Watch plays a copy this browser keeps, if there's a
+// verified one, and else streams; Save offers keeping a copy here, a browser download, or a file the person has (keep.js, V13). The only
+// requests are for this video's own descriptor and its links (GET /api/vault/received/{grant}/media). A link that's refused for good,
+// after a revocation or at the grant's end, stops the video and says so. Nothing about anyone else is asked for or shown.
 import { films } from './film.js'
+import { keeping, size } from './keep.js'
 
 const grant = location.pathname.split('/')[2]
 const API = `/api/vault/received/${grant}/media`
@@ -10,8 +12,6 @@ const $ = id => document.getElementById(id)
 const watch = $('watch'), save = $('save'), status = $('status'), until = $('until')
 const ENDED = "Access to this video has ended. Ask the person who shared it for a new invitation."
 
-// "1.5 MB", as a phone's files show it.
-const size = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} kB` : `${n} bytes`
 const day = iso => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Denver' })
 
 // Where the video was is kept only while the page is open.
@@ -20,6 +20,7 @@ let video = null
 
 // Access has ended: the video stops, and nothing more can be watched or saved here.
 function ended(words = ENDED) {
+  keep.close()
   player.close(true)
   watch.disabled = save.disabled = true
   status.textContent = words
@@ -30,26 +31,14 @@ const player = films({
   share() {}, moved() {}, closed() {},
   // Signed out in the middle of it: the page asks for sign-in again, as it does when it opens.
   denied: code => code === 401 ? location.reload() : ended(),
+  localError: () => keep.failed(),
 })
+const keep = keeping({ player, ended: code => code === 401 ? location.reload() : ended() })
 
-watch.onclick = () => {
-  if (!video) return
-  player.show({ key: `video-${video.item}`, version: video.item, path: `${API}?use=stream`, title: video.name, about: video.about, stream: true })
-}
-
-// The original, as a download: a link that's signed for it (?use=download), made only when asked for.
-save.onclick = async () => {
-  save.disabled = true
-  const r = await fetch(`${API}?use=download`, { cache: 'no-store' }).catch(() => null)
-  save.disabled = false
-  if (r?.status === 404) return ended()
-  const got = r?.ok ? await r.json().catch(() => null) : null
-  if (!got?.url) return status.textContent = "Couldn't save it. Try again."
-  const a = Object.assign(document.createElement('a'), { href: got.url, download: video.name })
-  document.body.append(a)
-  a.click()
-  a.remove()
-}
+// The video as the player is given it: streamed only if it's asked for, and played from a verified copy when there is one.
+const film = () => ({ key: `video-${video.item}`, version: video.item, title: video.name, about: video.about, stream: true })
+watch.onclick = () => video && keep.watch(film(), API)
+save.onclick = () => video && keep.open(film(), API, { choose: true })
 
 // What the page is for, from the video's own descriptor, which is all the recipient may see of it.
 async function open() {
