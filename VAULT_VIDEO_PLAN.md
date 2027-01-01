@@ -49,7 +49,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | ID | State | Needs | Role | Areas | Owner/branch | Evidence or next action |
 |---|---|---|---|---|---|---|
 | V01 | DONE | - | lead | contracts | plan-vault-video-V01 | Contracts below; signed 206 and browser probes, 7 tests passed. V02 next; V08/V10 must enforce storage gates. |
-| V02 | CLAIMED | - | worker | player,dance-tests | plan-vault-video-V02 | Sol on 0d383d3; configure both loop ends and run D |
+| V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
 | V03 | OPEN | - | worker | multipart | - | Prove large upload arithmetic |
 | V04 | OPEN | - | worker | bucket-tests | - | Measure media bytes |
 | V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
@@ -355,3 +355,9 @@ Recipient page loads only the shared viewer/player, no member adapter, tools, ac
 Reviewed all five promises; signed range and Chromium/WebKit probes above. Queue and CORS unit
 tests passed (7). Commit subject: `V01: Freeze Vault video access and replay contracts`.
 Next V02; V05 can start independently. Keep unsupported storage paths disabled.
+
+2027-01-01 · V02 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V02, Sol, Astra review.
+`V02: Make the film loop nudge configurable` (worker b5f136c). D passed on fresh disposable
+databases after the old template lacked Dance's seconds column. Verified both handles' descriptions,
+0.5 s default, 1 s override, 0.1 s fine steps, zero/duration bounds and counts. Ship check passed
+791 Blood tests and 34 browser suites. Next V03; V12 opts Vault into one-second steps.
