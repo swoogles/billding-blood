@@ -6,5 +6,5 @@ module.exports = [
   'physics', 'mcp', 'discuss_making',
   'school_read',
   'alias_domain', 'mcp_openspaces',
-  'multipart', 'bucket_transfer', 'vault_clips', 'page_trouble', 'vault_server',
+  'multipart', 'bucket_transfer', 'local_media', 'vault_clips', 'page_trouble', 'vault_server',
 ]
