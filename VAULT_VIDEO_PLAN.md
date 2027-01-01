@@ -61,7 +61,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
 | V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
-| V14 | CLAIMED | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | Haiku on acbfa13; zero-request replay proof, plus V13 gaps (lock, two accounts, watch@webkit flake); V |
+| V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
 | V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
 | V16 | OPEN | V15 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
 | V17 | OPEN | V16 | human | devices | - | Physical device evidence |
@@ -478,3 +478,16 @@ player hides Lock; only the relist timer), a two-account browser scene, and an u
 reruns at load 50–100; every Vault fetch catches, source not found). Lead: rebuild, then vault/*,
 local_media, media_transfer in both browsers all good (watch and recipients WebKit passed on retry);
 5× reruns: recipients 5/5. Ship check 826 Blood, 109 suites.
+
+2027-01-01 · V14 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V14, Haiku, Opus review.
+Worker fc0816d: `apps/vault/tests/replay.cjs` (member and recipient: save, reset V04 counters, fresh
+page with HTTP cache off, seek far apart, repeat a part ten times, change speed, reload, manual
+reconnect: zero bucket GET/HEAD/range, preload included), `failures.cjs` (missing permission,
+eviction, stale version, revocation: none auto-streams; Watch now streams only while authorized),
+`accounts.cjs` (Ana's copy never shown to Bo; sign-out clears), interrupted save retried asks only
+for missing slices (`hold.interruptOn`). Lock: a clip in `making` keeps the relist at 5 s, and the
+real lock releases the player and every object URL (both browsers). Flake cause: `watch.js` awaited
+`r.json()` unguarded while the test reloaded; now caught. Also a WebKit ResizeObserver loop in
+`web/film.js`, now measured next frame. Replay and the copy branches are Chromium-only (no OPFS in
+WebKit here). Worker: watch@webkit 10/10; ship check 826 Blood, 115 suites. Lead: rebuild, then
+vault/* and Dance film/film_local in both browsers, 18 suites all good first try.
