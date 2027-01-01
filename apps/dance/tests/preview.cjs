@@ -118,7 +118,7 @@ run(async person => {
   await dialog.getByText(/Offline copy/).waitFor()
   await p.keyboard.press('Escape')
   await press(p, 'Home')
-  await press(p, 'Your pieces')
+  await press(p, 'Pieces')
   await p.getByRole('checkbox', { name: 'Roller Disco' }).check()
   await until('offline edit waits', has(p, '1 waiting to save'))
   await p.reload()

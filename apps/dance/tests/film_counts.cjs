@@ -105,6 +105,11 @@ run(async person => {
   await until('stopped', async () => await inFilm(p, 'Loop from here').count() === 1)
   await inFilm(p, 'Leave full screen').click()
   await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')) && await over.isHidden())
+  // The browser's own full screen (as Safari's button starts it, ignoring controlslist) becomes this one.
+  await p.locator('#film video').evaluate(v => v.dispatchEvent(new Event('webkitbeginfullscreen')))
+  await until('full screen with the counts instead', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await over.isVisible())
+  await inFilm(p, 'Leave full screen').click()
+  await until('out again', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
 
   // Following Sky on the stage beside it: picked, named, and remembered for the piece.
   const sky = p.locator('#film .film-stage [data-dancer="7"]')

@@ -338,6 +338,15 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing(); fit() }
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
     }
+    // Safari ignores controlslist, so its own full screen button (and a double tap on a computer) still shows the bare
+    // video: that's turned into this one instead, with the counts and buttons.
+    const ours = () => requestAnimationFrame(() => fullScreen(true))
+    video.addEventListener('webkitbeginfullscreen', () => { video.webkitExitFullscreen?.(); ours() })
+    video.onfullscreenchange = video.onwebkitfullscreenchange = () => {
+      if ((document.fullscreenElement ?? document.webkitFullscreenElement) !== video) return
+      if (document.exitFullscreen) document.exitFullscreen().then(ours, () => {})
+      else { document.webkitExitFullscreen(); ours() }
+    }
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
       const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
       screen.classList.toggle('full', on)

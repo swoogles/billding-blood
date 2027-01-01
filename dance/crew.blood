@@ -10,6 +10,12 @@ pub struct CrewLink {
     pub until: str,
 }
 
+/// The code in the link, which goes on any of the app's addresses as `crew=<code>`.
+pub fn CrewLink.code(l: CrewLink) -> str {
+    let at = l.path.find("crew=") ?? return ""
+    l.path[at + 5..l.path.len()].clone()
+}
+
 /// What a leader asks for. `fresh` turns off the link there is and makes another.
 @derive(Copy, std.Json)
 pub struct CrewAsk {

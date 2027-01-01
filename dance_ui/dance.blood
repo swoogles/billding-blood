@@ -13,6 +13,8 @@ pub enum DanceMsg {
     Home, Schedule, Pieces, Videos,
     /// The music, from the bar: straight to it when there's one piece's, or a list of them.
     Songs,
+    /// Passes on the screen they're on, with the piece's crew code where they have it.
+    Share,
     Past,
     /// By place among the pieces, the leaders' to-dos on screen, and one's own.
     Piece(u64),
@@ -272,6 +274,11 @@ priv fn Model.dance_answered(mut m: Model, a: Answer) {
         else if (try std.json.decode<dance.CrewLink>(a.body)).ok() is .Some(link) { m.dance.crew_link = .Some(link.clone()); m.offer_crew_link() }
         else { m.page.trouble = NONSENSE }
     }
+    if a.key == "crew-here" {
+        if !a.is_good() { m.page.trouble = a.why() }
+        else if (try std.json.decode<dance.CrewLink>(a.body)).ok() is .Some(link) { m.page.share_here(link.code(), "Move the Butte: ${dance.piece_name(link.piece)}") }
+        else { m.page.trouble = NONSENSE }
+    }
     if a.key == "crew-off" { if a.is_good() { m.page.say("The link is off") } else { m.page.trouble = a.why() } }
     if a.key == "film" && a.is_good() { m.page.say("The video is in") }
     if a.key == "song" || a.key == "film" || a.key == "video" { if a.is_good() { m.take_dance(a.body) } else { m.page.trouble = a.why() } }
@@ -335,6 +342,24 @@ priv fn Model.ask_crew_link(mut m: Model, piece: str, fresh: bool) {
     m.page.ask(Request { op: "fetch", key: "crew", method: "POST", path: "/api/dance/crew/$piece", body: std.json.encode(dance.CrewAsk { fresh }) })
 }
 
+/// The piece the screen is about: the music's, the open video's, or theirs if they dance in only one.
+priv fn Dance.piece_here(d: Dance) -> str {
+    if !d.place.piece.is_empty() { return d.place.piece.clone() }
+    for v in d.view.videos { if v.id == d.place.video && !v.id.is_empty() { return v.piece.clone() } }
+    if d.view.prefs.pieces.len() == 1 { d.view.prefs.pieces[0].clone() } else { "" }
+}
+
+/// Shares the screen: with the crew code they came by, with the piece's crew link for its leaders (made if there's none
+/// yet), or else as it is, for someone who signs in.
+priv fn Model.share_here(mut m: Model) {
+    let piece = m.dance.piece_here()
+    let what = if piece.is_empty() { "Move the Butte" } else { "Move the Butte: ${dance.piece_name(piece)}" }
+    if !m.dance.view.crew_code.is_empty() { m.page.share_here(m.dance.view.crew_code, what); return }
+    if piece.is_empty() || !m.dance.view.leads.contains(piece) { m.page.share_here("", what); return }
+    m.page.trouble = ""
+    m.page.ask(Request { op: "fetch", key: "crew-here", method: "POST", path: "/api/dance/crew/$piece", body: std.json.encode(dance.CrewAsk {}) })
+}
+
 priv fn Model.offer_crew_link(mut m: Model) {
     let .Some(link) = m.dance.crew_link else { return }
     let name = dance.piece_name(link.piece)
@@ -387,6 +412,7 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Schedule => m.dance_go("schedule"),
         .Pieces => m.dance_go("pieces"),
         .Videos => m.dance_go("videos"),
+        .Share => m.share_here(),
         .Songs => {
             let all = m.dance.playable()
             m.dance_go_to(DancePlace { screen: "music", piece: if all.len() == 1 { all[0].piece.clone() } else { "" } })

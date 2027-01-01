@@ -59,6 +59,9 @@ run(async person => {
   await press(lee, 'Edit cues')
   await until('the counts', has(lee, 'Mark here', '0:20.5', 'Lead-in: One eight', '120 beats'))
   await press(lee, 'Done')
+  // A leader's Share, in the bar, sends the screen they're on with the piece's crew link, made as it's asked for.
+  const sharing = async q => { await q.evaluate(() => { window.shared = null; navigator.share = async it => { window.shared = it } }); await q.locator('.bar').getByRole('button', { name: 'Share', exact: true }).click(); return await until('shared', () => q.evaluate(() => window.shared)) }
+  const leeSent = new URL((await sharing(lee)).url)
 
   // A video in the shared player (web/film.js), and a part of it round and round.
   await p.goto(`${p.site}${HOME}?show=videos`)
@@ -82,6 +85,7 @@ run(async person => {
   const made = await lee.api('POST', '/api/dance/crew/uprising', {})
   check('a leader makes a crew link', made.status() === 200, made.status())
   const code = sql(`SELECT code FROM dance.crew_links WHERE piece = 'uprising' AND off_at IS NULL`)
+  check("the leader's Share had that link's code", leeSent.searchParams.get('crew') === code && leeSent.searchParams.get('show') === 'music' && leeSent.searchParams.get('piece') === 'uprising', leeSent.href)
   const crew = await person('dance')
   await crew.goto(`${crew.site}/?crew=${code}`)
   check('the code leaves the address', !crew.url().includes('crew='), crew.url())
@@ -102,6 +106,14 @@ run(async person => {
   check('the code left the address', !friend.url().includes('crew=') && friend.url().includes(`video=${id}`), friend.url())
   check('a code that works no more says so', (await (await friend.context().request.get(`${friend.site}/?show=videos&crew=nope`)).text()).includes('This link has stopped working'))
   await friend.close()
+  // The bar is the same on every screen, Home too, and Share sends the screen they're on with their code.
+  const tabs = async q => (await q.locator('.bar .tabs button').allInnerTexts()).join(' ')
+  await crew.goto(`${crew.site}${HOME}`)
+  await until('the same tabs at home', async () => await tabs(crew) === 'Home Videos Music Schedule Share', LONG)
+  await crew.goto(`${crew.site}${HOME}?show=schedule`)
+  await until('and on the schedule', async () => await tabs(crew) === 'Home Videos Music Schedule Share', LONG)
+  const here = new URL((await sharing(crew)).url)
+  check('the screen, with their code', here.searchParams.get('show') === 'schedule' && here.searchParams.get('crew') === code, here.href)
 
   // The schedule and the calendars, Google's among them where it has made them.
   sql(`INSERT INTO dance.google_calendars (name, value) VALUES ('uprising.ics', 'made@example.com'), ('public/uprising.ics', 'made@example.com') ON CONFLICT (name) DO UPDATE SET value = excluded.value`)

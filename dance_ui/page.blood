@@ -9,7 +9,7 @@ namespace dance_ui
 /// - url (put `body` in the address), or leave (go to another page of this site)
 /// - keep and recall: something kept on the device by `key`
 /// - form (show the [[Form]] in `body`), news (say `body` for a few seconds)
-/// - share (a link in `path`, with `body` saying what it is), open (`path`, in a tab of its own)
+/// - share (a link in `path`, with `body` saying what it is), shareHere (the address they're at, with `path` as its crew code), open (`path`, in a tab of its own)
 /// - follow (the calendar feed at `path` here, in the device's own calendar), submit (go to `path` by POST)
 /// - awake (keep the screen on when `method` is "on")
 /// - straight (send the file a form had, whose name is `body`, to where it's kept; `again` is what to say about it)
@@ -201,6 +201,9 @@ pub fn Page.confirm(mut p: Page, id: str, title: str, about: str, yes: str) {
 
 /// Passes on a link: the phone's share sheet where there is one, else copied.
 pub fn Page.share(mut p: Page, link: str, what: str) { p.ask(Request { op: "share", path: link.clone(), body: what.clone() }) }
+
+/// Passes on the address they're at, with a crew code if there's one, so it opens for someone who isn't signed in.
+pub fn Page.share_here(mut p: Page, crew: str, what: str) { p.ask(Request { op: "shareHere", path: crew.clone(), body: what.clone() }) }
 
 /// Opens a page, here or on another site, in a tab of its own.
 pub fn Page.open(mut p: Page, link: str) { p.ask(Request { op: "open", path: link.clone() }) }

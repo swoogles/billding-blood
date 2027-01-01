@@ -28,3 +28,8 @@ test "a crew sees its own piece as a dancer in only it would, and nobody's picks
     assert crew.todos.len() == 2 && crew.todos[0].id == "t1" && crew.todos[1].id == "t3"
     assert crew.leads.is_empty() && !crew.admin && !crew.films
 }
+
+test "a link's code is what goes on any address as crew=" {
+    assert CrewLink { piece: "uprising", path: "/?crew=gR-7x_Q", until: "2027-03-06" }.code() == "gR-7x_Q"
+    assert CrewLink { piece: "uprising", path: "/", until: "" }.code() == ""
+}

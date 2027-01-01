@@ -149,6 +149,12 @@ export function begin(own) {
   let last = Promise.resolve()
   const ops = {
     ...own.ops, leave: r => leave(r.path),
+    // The address as it is, with the part of a video they're looping, and the crew code if there's one.
+    shareHere(r) {
+      const url = new URL(location.href)
+      if (r.path) url.searchParams.set('crew', r.path)
+      share(url.href, r.body)
+    },
     url(r) {
       const params = new URLSearchParams()
       for (const [k, value] of Object.entries(JSON.parse(r.body))) if (value) params.set(own.keys[k], value)

@@ -38,16 +38,25 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.nav(label: "Dance", class: "bar") { v =>
         if screen == "music" && m.page.sound.is_ready() { v.div(class: "player") { v => player(m, mut v) } }
         if m.page.sync.waiting > 0 { v.p(role: "status") { v => v.text("${m.page.sync.waiting} waiting to save") } }
-        // The same way to each part on every screen: the videos and the music are never more than a tap away.
-        if !screen.is_empty() { v.button("home", "Home", .Press(.Home)) }
-        if m.dance.known && m.page.stage == .Ready {
-            v.button("videos", "Videos", .Press(.Videos), class: if screen == "videos" { "chosen" } else { "" })
-            v.button("music", "Music", .Press(.Songs), class: if screen == "music" { "chosen" } else { "" })
-        }
         if dance_ui.TODOS && m.dance.known && screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
-        v.button("schedule", "Schedule", .Press(.Schedule), class: if screen == "schedule" { "chosen" } else { "" })
-        if m.dance.known && !m.in_crew() { v.button("pieces", "Your pieces", .Press(.Pieces), class: if screen == "pieces" { "chosen" } else { "" }) }
+        // The same tabs on every screen, the one they're on marked: the videos and the music are never more than a tap away.
+        v.div(class: "tabs") { v =>
+            tab("home", "Home", .Home, screen.is_empty(), mut v)
+            if m.dance.known && m.page.stage == .Ready {
+                tab("videos", "Videos", .Videos, screen == "videos", mut v)
+                tab("music", "Music", .Songs, screen == "music", mut v)
+            }
+            tab("schedule", "Schedule", .Schedule, screen == "schedule", mut v)
+            if m.dance.known && !m.in_crew() { tab("pieces", "Pieces", .Pieces, screen == "pieces", mut v) }
+            tab("share", "Share", .Share, false, mut v)
+        }
     }
+}
+
+/// A tab in the bar: its icon is drawn from `name` (apps/dance/public/dance.css).
+priv fn tab(name: str, label: str, to: dance_ui.DanceMsg, here: bool, mut v: web.View<Msg>) {
+    let class = if here { "tab $name chosen" } else { "tab $name" }
+    v.button(name, label, .Press(to), class: class.clone())
 }
 
 priv fn button(b: dance_ui.Button<Action>, mut v: web.View<Msg>) {
