@@ -1,0 +1,125 @@
+/* The shared video player's look (web/film.js), wherever it's used: Dance, Vault and a recipient's page. film.js loads this
+   itself, beside it, so an app that uses the player gets all of it and can't fall behind; an app adds only its own extras
+   (Dance's stage, in its stage.css). Everything is under #film so nothing here reaches the page around it. */
+/* The look of the player's buttons and sheets, on any page, whatever that page gives dialogs and buttons. */
+#film { box-sizing: border-box; color: var(--ink) }
+#film button { min-height: 44px; padding: 0 18px; font: 500 15px system-ui; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: inherit }
+#film button.primary { background: var(--purple); border-color: var(--purple); color: #fff }
+#film button.danger { background: var(--red); border-color: var(--red); color: #fff }
+#film h2 { margin: 0 0 6px }
+#film .about-line { margin: 0; color: var(--soft) }
+/* A video on top of the page (film.js). */
+/* From the top, so the video stays where it is as what's under it changes. */
+/* The player is the whole screen: a row with its title, the picture, and anything the app shows in step with it. */
+#film { width: 100vw; max-width: none; height: var(--app-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden }
+#film[open] { display: flex; flex-direction: column }
+/* It covers everything, and grows out of its row in the list over the page as it was. */
+#film::backdrop { background: transparent }
+/* The title is under the controls, so the picture can be at the top. */
+#film > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 12px max(6px, env(safe-area-inset-bottom)) 6px }
+#film > .screen { padding-top: env(safe-area-inset-top) }
+#film > header > div { min-width: 0 }
+#film h2 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#film .about-line { font-size: 13px; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#film .close { flex: none; width: 44px; min-width: 0; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; color: #fff; background: none; font-size: 22px }
+#film > .about { margin: 0; padding: 24px 16px; text-align: center; color: #ddd }
+#film video { display: block; width: 100%; background: #000 }
+#film [hidden] { display: none }
+#film .screen.full { flex: 1 1 auto; min-height: 0 }
+#film .beside:not(:empty) { flex: none; max-height: 45dvh; overflow: auto; padding: 0 12px 12px; color: var(--ink); background: var(--paper) }
+#film .more-sheet:not([hidden]) { position: absolute; right: 8px; z-index: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 220px; max-width: calc(100% - 16px); max-height: 70%; overflow: auto; padding: 6px; border-radius: 14px; color: var(--ink); background: var(--card); box-shadow: 0 6px 24px rgba(0,0,0,.45) }
+#film .more-sheet > button, #film .more-sheet .counts-pick button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; color: var(--ink); background: none; font-weight: 600; text-align: left }
+#film .more-sheet button:disabled { opacity: .4 }
+#film .more-sheet .counts-pick { flex-direction: column; align-items: stretch; padding-bottom: 4px; border-bottom: 1px solid var(--edge) }
+#film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
+#film .hops button { flex: none; width: 40px; min-height: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1 }
+#film .hops .mark { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* The video with what goes over it, which is what goes full screen. */
+#film .screen { position: relative; overflow: hidden; background: #000 }
+#film .screen:has(> video[hidden]) { display: none }
+#film .screen.full { border-radius: 0; display: flex; align-items: center }
+#film .screen.full video { width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain }
+#film .over { position: absolute; top: 8px; left: 8px; right: 40%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+#film .over button { min-height: 36px; height: 36px; padding: 0 10px; color: #fff; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.55) }
+/* Taps on the picture are the player's own (web/film.js), not the browser's zoom. What a hop did, on its side. */
+#film .screen video { touch-action: none }
+#film .ink { position: absolute; inset: 0; z-index: 1; pointer-events: none }
+#film .spun { position: absolute; left: 50%; top: 40%; z-index: 2; font-size: 64px; color: #ffb703; text-shadow: 0 0 18px rgba(255,183,3,.8); pointer-events: none; animation: spun .7s ease-out forwards }
+@keyframes spun { from { transform: translate(-50%,-50%) scale(.4) rotate(-180deg); opacity: 1 } to { transform: translate(-50%,-50%) scale(1.3) rotate(0); opacity: 0 } }
+#film .hopped { position: absolute; top: 50%; transform: translateY(-50%); padding: 10px 16px; border-radius: 24px; color: #fff; background: rgba(0,0,0,.55); font-weight: 700; pointer-events: none }
+#film .hopped.back { left: 12% }
+#film .hopped.ahead { right: 12% }
+/* The video's controls, ours rather than the browser's (web/film.js): under the picture, or over its bottom in full screen. */
+#film .controls { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: #fff; background: #000 }
+#film .screen.full .controls { transition: bottom .3s; position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7)) }
+#film .controls button { flex: none; width: 44px; min-width: 0; min-height: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 0; font-size: 20px; line-height: 1 }
+#film .controls .along { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }
+#film .controls input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--purple); cursor: pointer }
+/* The loop, in full screen: ⟲ beside Play, gold on the bar with an end to drag either way, and its times over the bar. */
+#film .controls .speed { width: auto; min-width: 40px; height: 30px; min-height: 30px; padding: 0 8px; border: 1.5px solid rgba(255,255,255,.55); border-radius: 15px; font-size: 14px; font-weight: 700 }
+#film .controls .speed.slow { color: #ffb703; border-color: #ffb703 }
+#film .controls .loop-button { width: auto; min-width: 92px; height: 38px; min-height: 38px; padding: 0 14px; border: 2px solid #ffb703; border-radius: 19px; color: #ffb703; font-size: 16px; font-weight: 800; white-space: nowrap }
+#film .controls .loop-button.on { color: #000; background: #ffb703 }
+#film .controls .loop-button.marked { border-style: dashed }
+#film .controls .gap { flex: 1 }
+#film .along .stretch { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); border-radius: 6px; background: rgba(255,183,3,.4); outline: 2px solid #ffb703; pointer-events: none }
+#film .along .end { position: absolute; top: 50%; width: 24px; min-width: 0; height: 30px; min-height: 0; margin-left: -12px; padding: 0; transform: translateY(-50%); border: 2px solid #000; border-radius: 8px; color: #000; background: #ffb703; font-size: 16px; font-weight: 900; line-height: 1; touch-action: none; cursor: ew-resize }
+/* Once a loop starts, its ends reach outward a few times: they can be dragged. */
+#film .along.reaching .end.from { animation: reach-back .7s ease-in-out 4 }
+#film .along.reaching .end.to { animation: reach-on .7s ease-in-out 4 }
+@keyframes reach-back { 50% { transform: translate(-9px, -50%) } }
+@keyframes reach-on { 50% { transform: translate(9px, -50%) } }
+#film .along .ghost { position: absolute; top: 50%; height: 14px; min-height: 0; min-width: 0; padding: 0; transform: translateY(-50%); box-sizing: border-box; border: 2px dashed rgba(255,183,3,.85); border-radius: 7px; color: #ffb703; background: rgba(0,0,0,.3); font-size: 10px; font-weight: 800; line-height: 10px; overflow: hidden }
+#film .info { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 2px 12px }
+#film .info:not(:has(> :not([hidden]))) { display: none }
+#film .info .hops { flex: 0 1 auto }
+#film .info .hops button { color: #fff; background: rgba(255,255,255,.08); border: 1.5px solid rgba(255,255,255,.55) }
+#film .info .mark { color: #fff; font-weight: 700 }
+#film .info .loop-chip { position: static; transform: none; margin-left: auto }
+#film .loop-chip { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 14px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums }
+#film .loop-chip span { flex: 1 1 auto; min-width: 0 }
+#film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }
+#film .controls output { flex: none; min-width: 0; font-size: 14px; color: #fff }
+/* In full screen the bar has a row of its own, the whole width, whatever buttons there are: they go on the row under it. */
+/* The time bar always has a row of its own, the whole width, with the buttons under it: never squeezed between them. */
+#film .controls { flex-wrap: wrap; row-gap: 0 }
+#film .controls .along { order: -1; flex: 1 0 100% }
+#film .controls .along .time { position: absolute; right: 0; top: -6px; font-size: 12px; color: #ddd; pointer-events: none }
+#film .hops { display: flex; align-items: center; gap: 6px; flex: none; max-width: 100%; min-width: 0 }
+#film .over .mark { color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000 }
+#film .along .tick { position: absolute; top: 50%; width: 2px; height: 14px; margin-left: -1px; transform: translateY(-50%); background: #fff; opacity: .8; pointer-events: none }
+#film .counts { --count-one: #ffb703; position: absolute; top: 8px; right: 8px; width: clamp(64px, 15%, 150px); display: flex; flex-direction: column; gap: 4px;
+  padding: 6px; border-radius: 12px; background: rgba(0,0,0,.5); pointer-events: none; transition: opacity .2s }
+#film .counts.wide { width: clamp(150px, 34%, 340px) }
+/* The long ones, as one thin row `--h` tall with the words beside them. */
+#film .counts.across { box-sizing: border-box; flex-direction: row; align-items: center; justify-content: center; gap: calc(var(--row-h) * .25); width: auto; height: var(--row-h); padding: 0 calc(var(--row-h) * .25); border-radius: calc(var(--row-h) * .3) }
+#film .counts.across svg { width: auto; height: calc(var(--row-h) * .78) }
+#film .counts .place { display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; text-shadow: 0 1px 2px #000 }
+#film .counts.across .place { font-size: calc(var(--row-h) * .36) }
+#film .counts .quads { display: flex; gap: 2px }
+#film .counts .quads[hidden] { display: none }
+#film .counts .quads i { width: .7em; height: .7em; border: 1px solid rgba(255,255,255,.8); border-radius: 2px; background: rgba(0,0,0,.45) }
+#film .counts .quads i.past { background: rgba(255,255,255,.4) }
+#film .counts .quads i.on { background: #fff }
+#film .counts.tall { width: clamp(96px, 22%, 220px) }
+#film .counts.early { opacity: .35 }
+#film .counts svg { display: block; width: 100%; height: auto; overflow: visible }
+#film .counts text { font-family: inherit; fill: #fff }
+#film .counts .num { font-weight: 800; paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-linejoin: round }
+#film .counts .lbl { font-weight: 700 }
+#film .counts-pick { display: flex; flex-wrap: wrap; gap: 4px }
+#film .counts.movable { pointer-events: auto; cursor: pointer }
+#film .recount { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
+#film .recount [role=status] { color: var(--soft) }
+#film .recount .by { display: flex; flex-wrap: wrap; gap: 6px }
+#film .recount .beats button { min-width: 56px; font-size: 18px; font-weight: 700 }
+/* In full screen, over the picture. */
+#film .screen .recount { position: absolute; top: 8px; right: 8px; z-index: 1; flex-direction: column; align-items: flex-end; gap: 6px; max-width: calc(100% - 16px);
+  margin: 0; padding: 8px; border-radius: 12px; color: #fff; background: rgba(0,0,0,.75) }
+#film .screen .recount [role=status] { font-size: 14px; color: #ddd }
+#film .screen .recount .by { justify-content: flex-end }
+#film .screen .recount button { min-height: 40px; height: 40px; padding: 0 12px; color: #fff; background: rgba(40,40,48,.9); border-color: rgba(255,255,255,.55) }
+#film .counts[hidden], #film .recount[hidden], #film .counts-pick [hidden] { display: none }
+#film .counts-pick select { min-height: 44px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 0 8px }
+#film .beside:empty { display: none }
+#film [aria-pressed=true] { background: var(--tint); border-color: var(--purple); font-weight: 700 }

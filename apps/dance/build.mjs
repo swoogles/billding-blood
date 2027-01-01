@@ -14,6 +14,7 @@ await next({ app: 'dance', name: 'Move the Butte', css: 'dance.css', own: ['icon
   for (const file of ['photos', 'thumbs', 'files', 'sound', 'tempo', 'film', 'counts', 'view3d', 'awake']) {
     fs.copyFileSync(`web/${file}.js`, `${site}/${file}.js`)
   }
-  fs.copyFileSync('web/page.css', `${site}/page.css`)
+  // The page's look, and the shared player's (film.js loads it).
+  for (const f of ['page.css', 'film.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
   checkColors(fs.readFileSync(`${site}/stage.css`, 'utf8'), ['group', 'fill'])
 } })

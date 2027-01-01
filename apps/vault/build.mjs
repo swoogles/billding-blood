@@ -15,6 +15,6 @@ if (process.argv[2] === 'test') {
 await next({ app: 'vault', name: 'Vault', css: 'vault.css', kept: [], extra: site => {
   // Keeping a video on this device (V13): the copy store and its transfer, for both viewers (apps/vault/public/keep.js).
   for (const f of ['passkey', 'thumbs', 'files', 'sending', 'awake', 'photos', 'film', 'counts', 'local-media', 'media-transfer']) fs.copyFileSync(`web/${f}.js`, `${site}/${f}.js`)
-  // The shared player's look, for a recipient's page (server/vault_grants.blood, apps/vault/public/watch.js), as the canvas page has it.
-  fs.copyFileSync('web/page.css', `${site}/page.css`)
+  // The shared player's look (film.js loads it), and the canvas page's, for a recipient's page (server/vault_grants.blood).
+  for (const f of ['film.css', 'page.css']) fs.copyFileSync(`web/${f}`, `${site}/${f}`)
 } })

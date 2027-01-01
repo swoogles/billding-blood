@@ -127,6 +127,19 @@ run(async person => {
   await member.locator('#film button.loop-button').click()
   await member.locator('#film [aria-label="Clear the loop"]').click()
   await until('Clear forgets the part', async () => (await state(member)).chip === '')
+  // The player looks as it does in Dance: its own stylesheet (web/film.css, loaded by film.js) and no other sheet restyling its
+  // core, so Vault can't fork its look again. The time bar is the whole width, with the buttons in a row under it.
+  const look = await member.evaluate(() => {
+    const core = /#film\b[^,{]*(\.controls|\.along|\.over|\.screen|\.loop-button|\.speed|video)\b|#film\s*($|,|\{|\[open\])/
+    const others = [...document.styleSheets].filter(s => !s.href?.endsWith('/film.css')).flatMap(s => {
+      try { return [...s.cssRules].map(r => r.selectorText ?? '').filter(t => core.test(t)).map(t => `${s.href?.split('/').pop()}: ${t}`) } catch { return [] }
+    })
+    const bar = document.querySelector('#film .controls .along')?.getBoundingClientRect(), screen = document.querySelector('#film .screen')?.getBoundingClientRect()
+    return { own: !!document.querySelector('link[data-film]'), others, wide: !!bar && !!screen && bar.width >= screen.width * .8 }
+  })
+  check('the player brings its own look, the same as Dance’s', look.own, JSON.stringify(look))
+  check('and nothing of Vault’s restyles it', look.others.length === 0, look.others.join(' | '))
+  check('its time bar is the whole width, the buttons under it', look.wide)
   await shot(member, 'vault-next-film-member')
   await member.locator('#film header button', { hasText: '✕' }).click()
   await until('closed', async () => await member.locator('#film').count() === 0, LONG)

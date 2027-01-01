@@ -91,6 +91,14 @@ const SWIPE = 60, ROUND = 1.6 * Math.PI, DRAWN = 80
 // "1.2 s", or as a clock from a minute.
 const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 
+// The player's look, web/film.css beside this file: loaded once by the player itself, so every page that uses it looks the same.
+function looked() {
+  if (document.querySelector('link[data-film]')) return
+  const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('film.css', import.meta.url).href })
+  link.dataset.film = ''
+  document.head.append(link)
+}
+
 // `share` passes on a link, `closed` hears it was closed, `moved` which part is chosen (or null), `measured` how long
 // it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
 // does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
@@ -99,6 +107,7 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 // pressed: Stop only stops it repeating, and Resume or Clear (✕ on the part) come after. `denied` hears that a streamed film's
 // link was refused for good (401 or 404), after the film has stopped; a renewed link keeps where it was, its speed and whether it's paused.
 export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered, localError, denied }) {
+  looked()
   let open = null
 
   function show(film) {
