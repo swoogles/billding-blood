@@ -53,11 +53,11 @@ pub fn answer_lab(req: http.Request, route: u32, me: str) -> http.Response needs
 /// Everything on the page.
 pub fn lab_now() -> lab.Lab needs { Db, std.sys.Stdio } fails { DbFailed } {
     let out = lab.Lab {}
-    let steps = Db.query("lab-steps", "SELECT id, stage, title, detail, device, to_json(done_at)#>>'{}', done_by, note FROM lab.steps ORDER BY position, id", [])?
+    let steps = Db.query("lab-steps", "SELECT id, stage, title, detail, device, to_json(done_at)#>>'{}', done_by, note, paste FROM lab.steps ORDER BY position, id", [])?
     for r in steps.rows {
         out.steps.push(lab.Step {
             id: text_at(r, 0), stage: text_at(r, 1), title: text_at(r, 2), detail: text_at(r, 3), device: text_at(r, 4),
-            doneAt: opt_at(r, 5), doneBy: text_at(r, 6), note: text_at(r, 7),
+            doneAt: opt_at(r, 5), doneBy: text_at(r, 6), note: text_at(r, 7), paste: text_at(r, 8),
         })
     }
     let runners = Db.query("lab-runners", """

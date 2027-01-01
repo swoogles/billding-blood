@@ -46,11 +46,14 @@ if [[ ! -e $config ]]; then
     { "name": "mac-ssh-key", "device": "mac", "title": "An SSH key", "step": "apps", "every": 3600, "timeout": 5, "run": ["sh", "-c", "ls ~/.ssh/id_*.pub"] },
     { "name": "ping-kvm", "device": "kvm-01", "title": "Ping", "step": "comet", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "-t", "5", "kvm-01"] },
     { "name": "ping-build", "device": "build-01", "title": "Ping", "step": "reach", "every": 120, "timeout": 10, "run": ["ping", "-c", "1", "-t", "5", "build-01"] },
-    { "name": "build-uptime", "device": "build-01", "title": "Uptime over SSH", "step": "first-command", "timeout": 20, "run": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "build-01", "uptime"] }
+    { "name": "build-uptime", "device": "build-01", "title": "Uptime over SSH", "step": "first-command", "timeout": 20, "run": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "build-01", "uptime"] },
+    { "name": "setup-opencode", "device": "build-01", "title": "Set up OpenCode", "step": "opencode-box", "timeout": 900, "run": ["sh", "-c", "ssh -o BatchMode=yes build-01 bash -s < \"\$0\"", "$PWD/tools/opencode-box.sh"] },
+    { "name": "opencode-up", "device": "build-01", "title": "OpenCode's server", "step": "opencode-box", "every": 300, "timeout": 15, "run": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "build-01", "systemctl", "--user", "is-active", "opencode"] },
+    { "name": "upgrade-opencode", "device": "build-01", "title": "Upgrade OpenCode", "step": "opencode-box", "confirm": true, "timeout": 600, "run": ["sh", "-c", "ssh -o BatchMode=yes build-01 bash -s upgrade < \"\$0\"", "$PWD/tools/opencode-box.sh"] }
   ]
 }
 JSON
-  print "Wrote $config, with checks for the lab's machines. Change it as the lab grows, then run this again with update."
+  print "Wrote $config, with checks for the lab's machines and OpenCode on build-01. Change it as the lab grows, then run this again with update."
 fi
 
 if [[ ${1:-} != update ]]; then

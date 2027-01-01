@@ -14,6 +14,8 @@ pub struct Step {
     pub doneAt: Option<str> = .None,
     pub doneBy: str = "",
     pub note: str = "",
+    /// What to paste in Terminal on the Mac for it, or "".
+    pub paste: str = "",
 }
 
 pub fn Step.done(s: Step) -> bool { s.doneAt is .Some(_) }

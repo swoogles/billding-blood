@@ -112,3 +112,4 @@ main .typed button.copy { flex: none; min-height: 0; align-self: stretch; paddin
 .command.failing { border-color: var(--red) }
 .command.failing .foot { color: var(--red) }
 .runner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px }
+.paste { display: grid; gap: 4px; padding-left: 38px }

@@ -39,14 +39,17 @@ run(async person => {
 
   // Steps: the next one, ticked at once, kept by the server, and unticked.
   const p = await person('lab', 'admin@example.com', HOME)
-  await until('the lab', has(p, 'Lab', '0 of 17 steps done', 'Next', 'Back up the desktop', 'Now, by hand · 0 of 9', 'Before the gear arrives · 0 of 2'))
+  await until('the lab', has(p, 'Lab', '0 of 20 steps done', 'Next', 'Back up the desktop', 'Now, by hand · 0 of 8', 'OpenCode on build-01 · 0 of 4', 'Before the gear arrives · 0 of 2'))
+  // A step can say what to paste in Terminal on the Mac, with a button to copy it.
+  check('what to paste for a step', await p.locator('.stage .paste pre').filter({ hasText: 'tools/opencode-remote.command build-01' }).count() === 1)
+  check('with its button', await p.getByRole('button', { name: 'Copy: ~/Repositories/billding-blood/tools/opencode-remote.command build-01' }).count() === 1)
   await shot(p, 'lab-steps')
   await p.getByRole('checkbox', { name: 'Back up the desktop' }).first().click()
-  await until('ticked', has(p, '1 of 17 steps done', 'Now, by hand · 1 of 9'))
+  await until('ticked', has(p, '1 of 20 steps done', 'Now, by hand · 1 of 8'))
   await until('saved by whom', async () => sql(`SELECT done_by FROM lab.steps WHERE id = 'backup' AND done_at IS NOT NULL`) === 'admin@example.com')
   check('the next step moves on', (await words(p)).match(/Next\s+Download and verify a Linux installer/) !== null)
   await p.reload()
-  await until('still ticked after reloading', has(p, '1 of 17 steps done'))
+  await until('still ticked after reloading', has(p, '1 of 20 steps done'))
   check('and says so to a screen reader', await p.getByRole('checkbox', { name: 'Back up the desktop' }).getAttribute('aria-checked') === 'true')
   await p.getByRole('checkbox', { name: 'Back up the desktop' }).click()
   await until('unticked', async () => sql(`SELECT count(*) FROM lab.steps WHERE done_at IS NOT NULL`) === '0')

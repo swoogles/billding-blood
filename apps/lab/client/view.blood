@@ -77,6 +77,12 @@ priv fn one_step(s: State, step: lab.Step, mut v: web.View<Msg>) {
             v.span(class: "title") { v => v.text(step.title) }
         }
         if !step.detail.is_empty() { v.p(class: "detail") { v => v.text(step.detail) } }
+        if !step.paste.is_empty() {
+            v.div(class: "paste") { v =>
+                if !s.mac { v.p(class: "detail") { v => v.text("In Terminal on the Mac:") } }
+                typed(s, "paste", step.paste, mut v)
+            }
+        }
         let offered = s.kept.lab.for_step(step.id)
         if !offered.is_empty() {
             v.div(class: "for-step") { v =>

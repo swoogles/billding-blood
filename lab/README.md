@@ -61,3 +61,20 @@ By hand:
 Keep the commands themselves, host names beyond the examples, and the key out of this repository.
 
 `apps/lab/tests/lab.cjs` runs a real runner against a test server.
+
+## OpenCode on build-01
+
+build-01 is an OpenCode box: OpenCode's server runs there all the time, and the Mac, a browser and the phone's app all use it.
+Providers are connected to it once, with `/connect` in any of them, so their keys live on build-01 and `/models` switches
+between them everywhere.
+
+- `tools/opencode-box.sh` makes a Linux machine one, run on it over SSH (`ssh build-01 bash -s < tools/opencode-box.sh`, or
+  **Set up OpenCode** on Lab's page). It installs OpenCode, makes a password of its own (`~/.config/opencode-box/env`, never
+  printed, since Lab keeps what a command prints), runs `opencode serve` on 127.0.0.1:4096 as a systemd user service that
+  starts with the machine, and puts it on the tailnet over HTTPS with `tailscale serve`. Once, on the box:
+  `sudo tailscale set --operator=$USER`, and HTTPS certificates on in Tailscale's admin console. `bash -s upgrade` upgrades it.
+- `tools/opencode-remote.command build-01` opens OpenCode on it from the Mac. The first time, it reads the password and
+  address over SSH into the login Keychain and `~/.config/opencode-remote/`; `--forget` forgets them.
+- The starter runner file has **Set up OpenCode**, **Upgrade OpenCode**, and a check that its server is running.
+
+Fence build-01 off in Tailscale first (Lab's step): an agent there can read what's on build-01, including the providers' keys.
