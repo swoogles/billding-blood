@@ -59,7 +59,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | DONE | V09,V08 | worker | transfer | plan-vault-video-V10 | web/media-transfer.js; slice files in the V09 sink (256 MB: 8.5 s → 0.7 s); T both browsers. Join needs ~2× size free; V15 decides. |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
-| V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
+| V12 | CLAIMED | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Haiku on 47c5a6e; Vault member and recipient viewers on V08/V11, V07 on; V |
 | V13 | OPEN | V10,V12 | worker | vault-ui,vault-tests | - | Save, reconnect and remove |
 | V14 | OPEN | V13 | worker | vault-tests,bucket-tests | - | Prove zero media requests |
 | V15 | OPEN | V14,V03 | lead | contracts | - | Check release prerequisites |
