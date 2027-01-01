@@ -85,6 +85,7 @@ run(async person => {
   const onward = await p.locator('#film .more-sheet button[aria-label=Next]').isEnabled()
   await swipe(onward ? -160 : 160)
   await until('the other video', async () => await p.locator('#film h2').textContent() === `Walk off ${n}` && p.url().includes(`video=${id}-2`), LONG)
+  await until('it plays', () => film(p, 'v.readyState >= 2'), LONG)
   await swipe(onward ? 160 : -160)
   await until('and back', async () => await p.locator('#film h2').textContent() === `Walk on ${n}` && p.url().includes(`video=${id}`) && !p.url().includes(`${id}-2`), LONG)
   await until('it plays again', () => film(p, 'v.readyState >= 2'), LONG)

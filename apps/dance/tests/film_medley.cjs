@@ -43,7 +43,7 @@ run(async person => {
   check('no choosing how', !(await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).count()))
   check('no stage beside the video', !(await p.locator('#film .film-stage').count()) && !(await p.locator('#film').getByRole('button', { name: 'Open formations' }).count()))
   await shot(p, 'dance-film-medley')
-  check("a dancer can't move the counts", !(await p.locator('#film').getByRole('button', { name: 'Counts off?' }).count()))
+  check("a dancer can't move the counts", !(await p.locator('#film .counts-pick button').count()))
 
   // An admin chooses how the counts look, and sees the stage in step.
   const lead = await person('dance', 'admin@example.com', `${HOME}?show=videos&video=${id}`)
