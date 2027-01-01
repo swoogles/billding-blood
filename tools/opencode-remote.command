@@ -35,6 +35,13 @@ if [[ ! -s $kept ]] || ! security find-generic-password -s "$service" -a "$USER"
   unset password
   mkdir -p "${kept:h}"
   print "https://${name%.}" > "$kept"
+  # From now on, SSH to it (and Lab's runner) goes over the tailnet, from anywhere: the Host that reach-box.command made.
+  cfg="$HOME/.ssh/config" begin="# >>> $host (tools/reach-box.command)"
+  if grep -qxF "$begin" "$cfg" 2>/dev/null; then
+    awk -v b="$begin" -v e="# <<< $host" -v n="${name%.}" '$0 == b {inside = 1} inside && $1 == "HostName" {$0 = "  HostName " n} $0 == e {inside = 0} {print}' "$cfg" > "$cfg.new"
+    mv "$cfg.new" "$cfg" && chmod 600 "$cfg"
+    print "SSH to $host now goes over the tailnet, as ${name%.}."
+  fi
 fi
 
 url=$(<"$kept")

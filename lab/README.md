@@ -68,6 +68,16 @@ build-01 is an OpenCode box: OpenCode's server runs there all the time, and the 
 Providers are connected to it once, with `/connect` in any of them, so their keys live on build-01 and `/models` switches
 between them everywhere.
 
+`tools/reach-box.command build-01` comes first, on the Mac: it finds the freshly installed box on the local network (an SSH
+server whose greeting says Ubuntu), puts `Host build-01` in `~/.ssh/config` with its address and your username there, makes the
+Mac an SSH key if it has none, and copies it over with `ssh-copy-id`. `tools/opencode-remote.command` later moves that Host to
+the box's Tailscale name, so SSH and Lab's runner reach it from anywhere.
+
+`tools/reach-box.command build-01` comes first, on the Mac: it finds the freshly installed box on the local network (an SSH
+server whose greeting says Ubuntu), puts `Host build-01` in `~/.ssh/config` with its address and your username there, makes the
+Mac an SSH key if it has none, and copies it over with `ssh-copy-id`. `tools/opencode-remote.command` later moves that Host to
+the box's Tailscale name, so SSH and Lab's runner reach it from anywhere.
+
 `tools/opencode-box.sh` makes a fresh Ubuntu Server one, as t3os does for T3 Code but with OpenCode as the way in. The first
 time, from the Mac (it asks for the sudo password once, and for a Tailscale login if it isn't on yet):
 
