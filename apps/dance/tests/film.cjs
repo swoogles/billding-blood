@@ -15,7 +15,8 @@ const closed = async p => !(await p.locator('#film').count())
 run(async person => {
   if (process.env.BUCKET_NAME) throw Error('This uses the stand-in bucket')
   sql(`INSERT INTO dance.people (email, body) VALUES ('${ANA}', '{"pieces":["uprising"],"chosen":true}');
-    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by) VALUES ('${id}', 'uprising', 'Walk on ${n}', 'x', '${key}', 9, 'ready', 'test')`)
+    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by) VALUES ('${id}', 'uprising', 'Walk on ${n}', 'x', '${key}', 9, 'ready', 'test'),
+      ('${id}-2', 'uprising', 'Walk off ${n}', 'x', '${key}', 9, 'ready', 'test')`)
   // A leader sends a video through the page, a piece at a time, and the part that was turned away is sent again.
   const LEE = `lee@${n}.example.com`
   sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${LEE}', 'test')`)
@@ -62,6 +63,7 @@ run(async person => {
   await inFilm(p, 'Loop: end here')
   await until('the part is set, over the picture and gold on the bar', async () => /⟲ 0:06 – 0:07\.2 · 1\.2 s/.test(await p.innerText('#film .loop-chip')) && await p.locator('#film .controls .stretch').isVisible())
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
+  await inFilm(p, 'More')
   await inFilm(p, 'Share this part')
   const sent = await until('shared', () => p.evaluate(() => window.shared))
   check('a link to the part', sent.url.endsWith(`video=${id}&from=6&to=7.2`) && sent.text === `Walk on ${n} · 0:06–0:07.2`, sent)
@@ -70,6 +72,26 @@ run(async person => {
   await shot(bea, 'dance-film-shared')
   await bea.close()
 
+  // The player is the whole screen, and a finger across the picture steps to the video beside it in the list, and back.
+  const whole = await p.evaluate(() => { const r = document.querySelector('#film').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight })
+  check('the whole screen', whole)
+  const swipe = async dx => {
+    const b = await p.locator('#film video').boundingBox()
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 5 })
+    await p.mouse.up()
+  }
+  const onward = await p.locator('#film').getByRole('button', { name: 'Next', exact: true }).isEnabled()
+  await swipe(onward ? -160 : 160)
+  await until('the other video', async () => await p.locator('#film h2').textContent() === `Walk off ${n}` && p.url().includes(`video=${id}-2`), LONG)
+  await swipe(onward ? 160 : -160)
+  await until('and back', async () => await p.locator('#film h2').textContent() === `Walk on ${n}` && p.url().includes(`video=${id}`) && !p.url().includes(`${id}-2`), LONG)
+  await until('it plays again', () => film(p, 'v.readyState >= 2'), LONG)
+  await film(p, 'v.pause() ?? (v.currentTime = 6)')
+  await inFilm(p, 'Loop: start here')
+  await film(p, 'v.currentTime = 7.2')
+  await inFilm(p, 'Loop: end here')
   await inFilm(p, 'Clear the loop')
   await until('the whole video again', async () => await p.locator('#film .loop-chip').isHidden() && await p.locator('#film').getByRole('button', { name: 'Loop: start here' }).count() === 1 && !/from=/.test(p.url()))
   await film(p, 'v.pause() ?? (v.currentTime = 9)')

@@ -54,6 +54,7 @@ const film = films({
   saved, share, closed: () => tell(4, 'FilmClosed'),
   measured: (key, seconds) => tell(4, `FilmLength:${key} ${seconds}`),
   recounted: (key, first) => tell(4, `FilmBeats:${key} ${first}`),
+  stepped: by => tell(4, `FilmStep:${by}`),
   moved(part) {
     const url = new URL(location.href)
     for (const [i, k] of ['from', 'to'].entries()) part ? url.searchParams.set(k, part[i]) : url.searchParams.delete(k)

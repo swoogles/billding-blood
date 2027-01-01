@@ -204,6 +204,7 @@ async function clip(p) {
 async function sharing(p) {
   await open(p, 'bars.webm')
   const made = p.waitForResponse(r => r.url().endsWith('/links') && r.request().method() === 'POST')
+  await inFilm(p, 'More')
   await inFilm(p, 'Share')
   const { link } = await (await made).json()
   await until('the link is shown to copy, over the player', async () => await p.locator('dialog.sheet input[name=link]').inputValue().catch(() => '') === link)
@@ -224,6 +225,7 @@ async function sharing(p) {
 // Delete puts it in the trash, from the viewer; Restore puts it back. Next steps through on the way.
 async function trash(p) {
   await open(p, 'bars.webm')
+  await inFilm(p, 'More')
   await inFilm(p, 'Next')
   await until('Next steps to the photo', () => p.evaluate(() => document.getElementById('photos').open && document.getElementById('photos').innerText.includes('portrait.png')))
   await p.locator('#photos').getByRole('button', { name: 'Delete' }).click()

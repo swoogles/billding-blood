@@ -1,9 +1,10 @@
-/// One video to watch at a time, on top of the page, with a part of it played round and round for learning it, slowly if need be.
+/// One video to watch at a time, over the whole page, with a part of it played round and round for learning it, slowly if need be.
 /// Usually the page keeps the whole file on the device, so a loop goes back at once and needs no signal after the first time.
 /// A film that's `stream`ed is played from where it's kept instead, a piece at a time, and never kept. web/film.js is the other half.
 ///
 /// [[Page.watch]] opens it. Key("FilmClosed") says it was closed, and Key("FilmLength:<key> <seconds>") how long one is, once it's open.
-/// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin. Vault shares web/film.js, with
+/// Key("FilmBeats:<key> <seconds>") says where they moved its counts to begin. Key("FilmStep:-1") or Key("FilmStep:1") asks for the
+/// film before or after, when `before` or `after` says there is one. Vault shares web/film.js, with
 /// `actions` and `tools` of its own; Move the Butte sends them empty.
 namespace dance_ui
 

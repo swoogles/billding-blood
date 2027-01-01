@@ -43,8 +43,13 @@ run(async person => {
   }
   await open()
   const box = p.locator('#film .counts'), screen = p.locator('#film .screen')
+  // How they're drawn is chosen under ⋯.
+  const sheet = p.locator('#film .more-sheet')
+  const sheetOpen = async () => { if (await sheet.isHidden()) await inFilm(p, 'More').click() }
+  const sheetShut = async () => { if (await sheet.isVisible()) await inFilm(p, 'More').click() }
 
   // Another way of drawing them, with the part of the song and its eight.
+  await sheetOpen()
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
   await at(p, 5.5)
   await until('the sweep ring, in Middle', async () => !(await box.getAttribute('class')).includes('tall') && /Middle[\s\S]*1st 8/.test(await box.textContent()))
@@ -52,9 +57,9 @@ run(async person => {
   await until('the strip, across the picture', async () => (await box.getAttribute('class')).includes('wide'))
   check('offering only top or bottom', JSON.stringify(await p.locator('#film').getByLabel('Which corner').locator('option').allTextContents()) === '["Across the top","Across the bottom"]')
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
-  // From the top right to the left. A phone's picture has no room under it; full screen does.
+  // From the top right to the left.
   const right = await box.boundingBox(), s = await screen.boundingBox()
-  check('in the top right corner', right.y - s.y < 20 && s.x + s.width - right.x - right.width < 20, [right, s])
+  check('in the top right corner', right.y + right.height < s.y + s.height / 2 && s.x + s.width - right.x - right.width < 20, [right, s])
   await p.locator('#film').getByLabel('Which corner').selectOption('Bottom left')
   await until('on the left', async () => (await box.boundingBox()).x - s.x < 20)
   check('kept on the device', JSON.parse(await p.evaluate(() => localStorage.getItem('film.counts'))).style === 'sweep')
@@ -62,6 +67,7 @@ run(async person => {
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('No counts')
   await until('none at all', async () => await box.isHidden() && await p.locator('#film').getByLabel('Which corner').isHidden())
   await p.locator('#film').getByRole('combobox', { name: 'Counts', exact: true }).selectOption('Sweep ring')
+  await sheetShut()
 
   // Nothing about the song under the video: where it is is over the picture, and the parts are ticks on the bar.
   check('no song block under it', !(await p.locator('#film .within').count()) && !/This video is/.test(await p.innerText('#film')))
@@ -104,7 +110,7 @@ run(async person => {
 
   // A counter that goes across, as dancers have it, is the whole width in every view: over the top of the picture, or
   // just above it where there's room.
-  const pick = (name, value) => p.locator('#film').getByRole('combobox', { name, exact: true }).selectOption(value)
+  const pick = async (name, value) => { await sheetOpen(); await p.locator('#film').getByRole('combobox', { name, exact: true }).selectOption(value) }
   await pick('Counts', 'Bouncing ball')
   await pick('Which corner', 'Across the top')
   const pictureTop = () => p.evaluate(() => {
@@ -117,21 +123,24 @@ run(async person => {
     const even = b.x >= s.x && b.x + b.width <= s.x + s.width && Math.abs((b.x - s.x) - (s.x + s.width - b.x - b.width)) < 2
     return await box.isVisible() && even && b.height >= 20 && b.width >= s.width - 20 && (where === 'over' ? Math.abs(b.y - top) < 2 : b.y + b.height <= top + 1 && b.y + b.height >= top - 6)
   }
-  await until('the whole width, over the top of the picture', () => across('over'))
+  await sheetShut()
+  // The player is the whole screen, so upright there's room just above the picture.
+  await until('the whole width, just above the picture', () => across('above'))
   await inFilm(p, 'Full screen').click()
   await until('upright in full screen, just above it', () => across('above'))
   await p.setViewportSize({ width: 860, height: 400 })
   await until('sideways, over its top', () => across('over'))
   await p.setViewportSize({ width: 400, height: 860 })
   await inFilm(p, 'Leave full screen').click()
-  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
+  await until('out of full screen', async () => await inFilm(p, 'Full screen').count() === 1)
   await pick('Counts', 'Sweep ring')
   await pick('Which corner', 'Bottom left')
+  await sheetShut()
 
   // Full screen keeps the counts, the parts and the loop over the picture.
   await at(p, 5.5)
   await inFilm(p, 'Full screen').click()
-  await until('full screen', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await inFilm(p, 'Leave full screen').count() === 1)
+  await until('full screen', async () => await inFilm(p, 'Leave full screen').count() === 1)
   const over = p.locator('#film .over')
   // In the browser's own full screen, its notice about leaving takes the bottom for a few seconds: the controls stand above it.
   if (await p.evaluate(() => !!document.fullscreenElement)) {
@@ -165,7 +174,7 @@ run(async person => {
   await shot(p, 'dance-film-short-phone')
   await p.setViewportSize({ width: 400, height: 860 })
   await inFilm(p, 'Leave full screen').click()
-  await until('out of full screen', async () => !/\bfull\b/.test(await screen.getAttribute('class')))
+  await until('out of full screen', async () => await inFilm(p, 'Full screen').count() === 1)
   // The controls are ours, not the browser's, so there's no full screen of the bare video to land in by mistake.
   check("none of the browser's own", !(await film(p, 'v.controls')))
   await at(p, 3)

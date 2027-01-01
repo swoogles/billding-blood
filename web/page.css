@@ -144,7 +144,7 @@ dialog h2 { margin: 0 0 6px; font-size: 20px }
 #photos img { max-width: 100%; max-height: 80vh; margin: auto; border-radius: 10px }
 #photos h2 { margin: 0; overflow-wrap: anywhere }
 #photos .about, #film .about-line { margin: 0; color: var(--soft) }
-#photos nav, #film nav { display: flex; justify-content: space-between; gap: 8px }
+#photos nav { display: flex; justify-content: space-between; gap: 8px }
 .fields input[type=file] { padding: 9px 12px }
 
 /* What the canvas says, for screen readers. */
@@ -189,27 +189,36 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 
 /* A video on top of the page (film.js). */
 /* From the top, so the video stays where it is as what's under it changes. */
-#film { width: min(100% - 16px, 900px); margin-top: max(8px, env(safe-area-inset-top)); max-height: calc(100dvh - 16px); padding: 12px }
-#film header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px }
-#film h2 { margin: 0; overflow-wrap: anywhere }
-#film video { display: block; width: 100%; max-height: 62dvh; border-radius: 10px; background: #000 }
+/* The player is the whole screen: a row with its title, the picture, and anything the app shows in step with it. */
+#film { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden }
+#film[open] { display: flex; flex-direction: column }
+#film > header { flex: none; display: flex; align-items: center; gap: 8px; padding: max(6px, env(safe-area-inset-top)) 12px 6px 6px }
+#film > header > div { min-width: 0 }
+#film h2 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#film .about-line { font-size: 13px; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#film .close { flex: none; width: 44px; min-width: 0; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; color: #fff; background: none; font-size: 22px }
+#film > .about { margin: 0; padding: 24px 16px; text-align: center; color: #ddd }
+#film video { display: block; width: 100%; background: #000 }
 #film [hidden] { display: none }
-#film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
-#film footer { justify-content: space-between }
+#film .screen.full { flex: 1 1 auto; min-height: 0 }
+#film .beside:not(:empty) { flex: none; max-height: 45dvh; overflow: auto; padding: 0 12px 12px; color: var(--ink); background: var(--paper) }
+#film .more-sheet:not([hidden]) { position: absolute; right: 8px; z-index: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 220px; max-width: calc(100% - 16px); max-height: 70%; overflow: auto; padding: 6px; border-radius: 14px; color: var(--ink); background: var(--card); box-shadow: 0 6px 24px rgba(0,0,0,.45) }
+#film .more-sheet > button, #film .more-sheet .counts-pick button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; color: var(--ink); background: none; font-weight: 600; text-align: left }
+#film .more-sheet button:disabled { opacity: .4 }
+#film .more-sheet .counts-pick { flex-direction: column; align-items: stretch; padding-bottom: 4px; border-bottom: 1px solid var(--edge) }
 #film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
 #film .hops button { flex: none; width: 40px; min-height: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1 }
 #film .hops .mark { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 /* The video with what goes over it, which is what goes full screen. */
-#film .screen { position: relative; border-radius: 10px; overflow: hidden; background: #000 }
+#film .screen { position: relative; overflow: hidden; background: #000 }
 #film .screen:has(> video[hidden]) { display: none }
 #film .screen.full { border-radius: 0; display: flex; align-items: center }
 #film .screen.full video { width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain }
-#film .screen video { border-radius: 0 }
 #film .screen.faux { position: fixed; inset: 0; z-index: 10; width: 100vw; height: 100dvh }
 #film .over { position: absolute; top: 8px; left: 8px; right: 40%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
 #film .over button { min-height: 36px; height: 36px; padding: 0 10px; color: #fff; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.55) }
 /* Taps on the picture are the player's own (web/film.js), not the browser's zoom. What a hop did, on its side. */
-#film .screen video { touch-action: manipulation }
+#film .screen video { touch-action: pan-y pinch-zoom }
 #film .hopped { position: absolute; top: 50%; transform: translateY(-50%); padding: 10px 16px; border-radius: 24px; color: #fff; background: rgba(0,0,0,.55); font-weight: 700; pointer-events: none }
 #film .hopped.back { left: 12% }
 #film .hopped.ahead { right: 12% }

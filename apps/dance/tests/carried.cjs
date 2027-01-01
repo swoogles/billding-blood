@@ -97,6 +97,7 @@ run(async person => {
   await crew.goto(`${crew.site}${HOME}?show=videos&video=${id}&from=6&to=7.2`)
   await until('the part, for the crew', async () => /0:06[\s\S]*0:07\.2/.test(await said(crew)), LONG)
   await crew.evaluate(() => { navigator.share = async it => { window.shared = it } })
+  await inFilm(crew, 'More')
   await inFilm(crew, 'Share this part')
   const sent = await until('shared', () => crew.evaluate(() => window.shared))
   check('with the code in it', new URL(sent.url).searchParams.get('crew') === code && /video=.*&from=6&to=7\.2$/.test(sent.url), sent.url)

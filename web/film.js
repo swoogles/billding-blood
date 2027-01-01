@@ -76,6 +76,8 @@ const NOTICE = 96, NOTICE_FOR = 5000
 
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
+// How far a finger goes across the picture, in pixels, to step to the film before or after.
+const SWIPE = 60
 
 // "1.2 s", or as a clock from a minute.
 const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
@@ -95,7 +97,11 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const playing = button('▶', () => video.paused ? play() : video.pause(), { label: 'Play', className: 'play' })
     const seek = make('input', { type: 'range', min: 0, max: 1, step: .1, value: 0, label: 'Where in the video' })
     const shown = make('output', { className: 'time' })
-    const full = button('⛶', () => fullScreen(!screen.classList.contains('full')), { label: 'Full screen', className: 'full-screen' })
+    const full = button('⛶', () => fullScreen(!isFull()), { label: 'Full screen', className: 'full-screen' })
+    // Everything else, in a sheet over the picture: sharing, the app's tools, the counts, and the films either side.
+    const more = button('⋯', () => { sheet.hidden = !sheet.hidden }, { label: 'More', className: 'more' })
+    const sheet = make('div', { className: 'more-sheet', role: 'group', label: 'More', hidden: true })
+    const chose = f => () => { sheet.hidden = true; f() }
     // The part chosen is on this bar, gold, with an end to drag either way. ⟲ repeats the eight playing when there are
     // counts, and else starts a part and ends it; with a part, it lets it go.
     const looping = button('⟲', () => loopPressed(), { label: 'Loop: start here', className: 'loop-button' })
@@ -116,19 +122,23 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     drawSpeed()
     const along = make('div', { className: 'along' }, seek, stretch, barFrom, barTo)
-    const controls = make('div', { className: 'controls' }, playing, looping, speed, along, shown, full)
+    const controls = make('div', { className: 'controls' }, playing, looping, speed, along, shown, more, full)
     // Over the bottom of the picture: the part, what can be done with it, and clearing it.
     const chip = make('div', { className: 'loop-chip', hidden: true })
-    const screen = make('div', { className: 'screen' }, video, atTop, chip, controls)
+    // The player is the whole screen: its title over it, and nothing under it but what the app shows in step with it.
+    // The screen is always laid out as full screen is; ⛶ only hides the title and the browser's own bars.
+    const screen = make('div', { className: 'screen full' }, video, atTop, chip, sheet, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
     const panel = make('dialog', { id: 'film' },
-      make('header', {}, make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : [])), button('Close', () => panel.close())),
-      screen, note, make('footer', { hidden: true }, ...(film.link ? [button('Share this part', pass)] : []),
-        ...(film.tools ?? []).map(t => button(t.label, () => tool?.(t.key)))))
+      make('header', {}, button('✕', () => panel.close(), { label: 'Close', className: 'close' }),
+        make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : []))),
+      screen, note)
     panel.setAttribute('aria-labelledby', 'film-title')
+    if (film.link) sheet.append(button('Share this part', chose(() => pass())))
+    sheet.append(...(film.tools ?? []).map(t => button(t.label, chose(() => tool?.(t.key)))))
     if (film.before || film.after) {
-      const step = (by, text, label, on) => button(text, () => stepped?.(by), { label, disabled: !on })
-      panel.append(make('nav', {}, step(-1, '‹ Previous', 'Previous', film.before), step(1, 'Next ›', 'Next', film.after)))
+      const step = (by, text, label, on) => button(text, chose(() => stepped?.(by)), { label, disabled: !on })
+      sheet.append(step(-1, '‹ Previous', 'Previous', film.before), step(1, 'Next ›', 'Next', film.after))
     }
 
     // `loop` is the part chosen, [from, to], going round. `mark` is where one is to start, until its end is known.
@@ -239,7 +249,6 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const w = film.within, inWhole = w && w.offset + a >= 0 ? ` (${w.name.toLowerCase()} ${clock(w.offset + a)}${b === undefined ? '' : `–${clock(w.offset + b)}`})` : ''
       share(to.pathname + to.search, `${film.title} · ${b === undefined ? `from ${clock(a)}` : `${clock(a)}–${clock(b)}`}${inWhole}`)
     }
-    const footer = panel.querySelector('footer')
 
     const whole = film.within?.marks.length ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
     // Counts in eights over the picture, when the song's beat is known: a bouncing ball, or, for an admin, the way this
@@ -249,7 +258,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     let corner = 'tr'
     if (counts && !film.admin) {
       counts.set('bounce', 'eight')
-      if (beats.movable) footer.prepend(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, button('Counts off?', () => recount(true))))
+      if (beats.movable) sheet.prepend(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, button('Counts off?', chose(() => recount(true)))))
       queueMicrotask(fit)
     } else if (counts) {
       const kept = keptCounts()
@@ -274,8 +283,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       }
       style.onchange = place.onchange = at.onchange = shown
       const pick = make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place, at)
-      footer.prepend(pick)
-      if (beats.movable) pick.append(button('Counts off?', () => recount(true)))
+      sheet.prepend(pick)
+      if (beats.movable) pick.append(button('Counts off?', chose(() => recount(true))))
       queueMicrotask(shown)
     }
     // A leader moves where the 1 falls, by a beat at a time, seeing it on the picture, then keeps it for everyone. A tap on
@@ -324,15 +333,16 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     }
     // Over the picture: the part of the song and its hops.
     if (whole) atTop.append(whole.el)
+    const isFull = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement) || screen.classList.contains('faux')
     function fullScreen(on) {
       if (!on) {
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
         else if (document.webkitFullscreenElement) document.webkitExitFullscreen()
-        screen.classList.remove('full', 'faux')
-      } else if (screen.requestFullscreen) screen.requestFullscreen().then(turn, () => screen.classList.add('full', 'faux'))
+        screen.classList.remove('faux')
+      } else if (screen.requestFullscreen) screen.requestFullscreen().then(turn, () => screen.classList.add('faux'))
       else if (screen.webkitRequestFullscreen) screen.webkitRequestFullscreen()
-      // iPhones only let a bare video have the whole screen, so there the screen covers the page instead.
-      else screen.classList.add('full', 'faux')
+      // iPhones only let a bare video have the whole screen, so there the screen covers the title instead.
+      else screen.classList.add('faux')
       if (!on) globalThis.screen.orientation?.unlock?.()
       if (!on || screen.classList.contains('faux')) { if (!fixing.hidden) putFixing(); fit() }
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
@@ -347,7 +357,21 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const hopped = make('span', { className: 'hopped', hidden: true })
     screen.append(hopped)
     let taps = 0, lastTap = 0, side = 0, tapping = 0, hops = 0, showing = 0
+    // A finger drawn across the picture steps to the film before or after, where there is one.
+    let swipeFrom = null, swiped = false
+    video.onpointerdown = e => { swipeFrom = [e.clientX, e.clientY] }
+    video.onpointerup = e => {
+      if (!swipeFrom) return
+      const dx = e.clientX - swipeFrom[0], dy = e.clientY - swipeFrom[1]
+      swipeFrom = null
+      if (Math.abs(dx) < SWIPE || Math.abs(dy) > Math.abs(dx)) return
+      swiped = true
+      const by = dx < 0 ? 1 : -1
+      if (by < 0 ? film.before : film.after) stepped?.(by)
+    }
     video.onclick = e => {
+      if (swiped) { swiped = false; return }
+      if (!sheet.hidden) { sheet.hidden = true; return }
       const box = video.getBoundingClientRect(), x = (e.clientX - box.left) / box.width
       const here = x < 1 / 3 ? -1 : x > 2 / 3 ? 1 : 0
       const soon = e.timeStamp - lastTap < TAPS && here === side
@@ -356,7 +380,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       taps = soon ? taps + 1 : 1
       clearTimeout(tapping)
       if (taps === 1) { tapping = setTimeout(() => video.paused ? play() : video.pause(), TAPS); return }
-      if (!here) { if (taps === 2) fullScreen(!screen.classList.contains('full')); return }
+      if (!here) { if (taps === 2) fullScreen(!isFull()); return }
       hops = taps === 2 ? 1 : hops + 1
       jump(Math.min(end(), video.currentTime + here * HOP))
       hopped.textContent = here < 0 ? `« ${hops * HOP} s` : `${hops * HOP} s »`
@@ -384,7 +408,6 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     video.addEventListener('pause', drawPlaying)
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
       const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
-      screen.classList.toggle('full', on)
       // The browser says along the bottom how to leave full screen, for a few seconds, and no page can stop it: the
       // controls stand above it meanwhile.
       clearTimeout(noticed)
@@ -411,6 +434,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
       chip.style.bottom = `${(full ? CONTROLS : controls.offsetHeight) + 8}px`
+      sheet.style.bottom = chip.style.bottom
       const put = (el, onLeft, under) => {
         const tall = el.offsetHeight
         const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
@@ -515,7 +539,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       video.src = src
       if (started) return
       started = true
-      video.hidden = panel.querySelector('footer').hidden = false
+      video.hidden = false
       note.hidden = true
       draw()
       tick()
@@ -567,7 +591,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
 
     panel.onclose = () => {
       cancelAnimationFrame(frame)
-      if (screen.classList.contains('full')) fullScreen(false)
+      if (isFull()) fullScreen(false)
       keep(true)
       gone.abort()
       video.pause()

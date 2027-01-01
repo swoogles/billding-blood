@@ -59,6 +59,7 @@ run(async person => {
 
   // A leader hears the second song's 1 two beats later than measured: moving it leaves the first song's alone.
   await until('the 3 they hear as a 1', async () => (await at(lead, 12))[0] === '3')
+  await lead.locator('#film').getByRole('button', { name: 'More', exact: true }).click()
   await lead.locator('#film').getByRole('button', { name: 'Counts off?' }).click()
   await lead.locator('#film').getByRole('button', { name: 'The 1 a beat later' }).click()
   await lead.locator('#film').getByRole('button', { name: 'The 1 a beat later' }).click()

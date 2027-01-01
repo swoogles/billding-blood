@@ -221,6 +221,15 @@ pub fn dance_heard(mut m: Model, e: Event) -> bool {
             let id = film.strip_prefix("video-") ?? ""
             if !id.is_empty() && m.film_long(id).is_none() { m.dance.lengths.push((id.clone(), seconds)) }
         },
+        .Key(key) if key.starts_with("FilmStep:") => {
+            // A swipe across the video: the one before or after it in the list, in its place in the history, so Back still
+            // leaves the videos.
+            let .Some(id) = m.video_beside(if key == "FilmStep:-1" { -1 } else { 1 }) else { return true }
+            m.dance.place = DancePlace { screen: "videos", video: id }
+            let body = std.json.encode(m.dance.place)
+            m.page.put_in_address(false, body)
+            m.ready_film()
+        },
         .Key(key) if key.starts_with("FilmBeats:") => {
             let .Some((film, first)) = film_beats(key) else { return true }
             m.count_from(film.strip_prefix("video-") ?? "", first)
@@ -513,6 +522,18 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
     }
 }
 
+/// The id of the ready video before (-1) or after (1) the one being watched, in the list of videos.
+priv fn Model.video_beside(m: Model, by: i64) -> Option<str> {
+    let ready: Vec<str> = []
+    for v in m.dance.view.videos_for(m.dance.view.prefs.pieces) { if v.ready { ready.push(v.id.clone()) } }
+    for i in 0..ready.len() {
+        if ready[i] != m.dance.place.video { continue }
+        if by < 0 { return if i > 0 { .Some(ready[i - 1].clone()) } else { .None } }
+        return ready.get_cloned(i + 1)
+    }
+    .None
+}
+
 /// Opens the video that the address names, once it's known, and closes any other.
 priv fn Model.ready_film(mut m: Model) {
     let id = m.dance.place.video.clone()
@@ -522,7 +543,8 @@ priv fn Model.ready_film(mut m: Model) {
         if v.id != id || !v.ready { continue }
         m.page.trouble = ""
         let clip = clip_in(m.dance.place.from, m.dance.place.to)
-        m.page.watch(Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id${if m.dance.view.crew_code.is_empty() { "" } else { "&crew=${m.dance.view.crew_code}" }}", clip, within: m.song_of(v), admin: m.dance.view.admin })
+        m.page.watch(Film { key: "video-$id", version: v.version.clone(), path: "/api/dance/videos/$id/file", title: v.title.clone(), link: "/?show=videos&video=$id${if m.dance.view.crew_code.is_empty() { "" } else { "&crew=${m.dance.view.crew_code}" }}", clip, within: m.song_of(v), admin: m.dance.view.admin,
+            before: m.video_beside(-1).is_some(), after: m.video_beside(1).is_some() })
         // Formations beside a video are for site admins for now; leaders and dancers open them from the piece's music.
         if v.songOffset.is_some() && m.dance.view.admin {
             m.dance.fetching_stage = "filmstage:${v.piece}"
