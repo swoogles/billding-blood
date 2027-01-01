@@ -4,9 +4,8 @@
 import { fetchWhole, keptFile } from './files.js'
 import { counter, keptCounts, keepCounts, ordinal, STYLES, PLACES, CORNERS, WIDE } from './counts.js'
 
-// The shortest part worth repeating, how far a nudge moves an end (and a fine one), and how much is repeated when only
-// its start is known.
-const SHORTEST = .5, NUDGE = .5, FINE = .1, USUAL = 8
+// The shortest part worth repeating, the default coarse and fixed fine steps, and the part length when only its start is known.
+const SHORTEST = .5, DEFAULT_NUDGE = .5, FINE = .1, USUAL = 8
 // The speeds the button on the bar goes round.
 const SPEEDS = [[1, '1×'], [.75, '¾×'], [.5, '½×']]
 const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more.", 423: 'Unlock to watch this.' }
@@ -102,6 +101,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // Stepping from one to the next doesn't grow or shrink.
     const stepping = !!open
     close(true)
+    const nudge = film.nudge ?? DEFAULT_NUDGE
     // Its controls are these, not the browser's: the browser's own full screen shows nothing but the video, and not every
     // browser lets a page hide that button. Full screen here is of the screen around it, with the counts over the picture.
     const video = make('video', { playsInline: true, preload: film.stream ? 'metadata' : 'auto', hidden: true })
@@ -176,7 +176,9 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // go by), or else the video's own. Before the song begins, that's its start.
     const inSong = t => clock(film.within ? Math.max(0, film.within.offset + t) : t)
     function set(next, at) {
-      loop = next?.map(tenths) ?? null
+      // The video's exact end can fall between tenths.
+      const duration = end()
+      loop = next?.map(t => t >= duration ? duration : Math.min(duration, tenths(t))) ?? null
       mark = null
       moved(loop)
       draw()
@@ -190,8 +192,6 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const [a, b] = now >= mark + SHORTEST ? [mark, now] : now <= mark - SHORTEST ? [now, mark] : [Math.max(0, Math.min(mark, end() - SHORTEST)), Math.min(end(), mark + USUAL)]
       set([a, b], a)
     }
-    // Letting go of an end plays from the start moved, or up to the end. From the keyboard, arrows move an end a tenth
-    // of a second, or half one with Shift. With counts, an end let go of goes to the nearest eight.
     function drawRange() {
       const d = video.duration
       stretch.hidden = barFrom.hidden = barTo.hidden = !loop || !(d > 0 && isFinite(d))
@@ -208,7 +208,10 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       Object.assign(before.style, { left: at(a), width: `calc(${at(loop[0])} - ${at(a)})` })
       Object.assign(after.style, { left: at(loop[1]), width: `calc(${at(b)} - ${at(loop[1])})` })
     }
+    // Letting go of an end plays from the start moved, or up to the end. With counts it goes to the nearest eight.
     function drag(end, move) {
+      end.title = `Arrow keys: ${FINE} s. Shift + arrow keys: ${nudge} s.`
+      end.setAttribute('aria-description', end.title)
       end.onpointerdown = e => {
         end.setPointerCapture(e.pointerId)
         const box = end.parentNode.getBoundingClientRect(), d = video.duration
@@ -224,7 +227,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       end.onkeydown = e => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
         e.preventDefault()
-        move((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? NUDGE : FINE))
+        move((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? nudge : FINE))
       }
     }
     drag(barFrom, by => start(by))

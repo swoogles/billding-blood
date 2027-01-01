@@ -11,6 +11,15 @@ const said = p => p.innerText('#film')
 const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true }).click()
 const open = p => p.getByRole('button', { name: new RegExp(`Walk on ${n}`) }).click()
 const closed = async p => !(await p.locator('#film').count())
+const dragEnd = (p, end) => p.locator('#film').getByRole('button', { name: `Drag the loop ${end}`, exact: true })
+
+async function checkNudgeLabels(p, nudge) {
+  for (const end of ['start', 'end']) {
+    const handle = dragEnd(p, end)
+    check(`the loop ${end} describes its ${nudge} s nudge`,
+      await handle.getAttribute('aria-description') === `Arrow keys: 0.1 s. Shift + arrow keys: ${nudge} s.`)
+  }
+}
 
 run(async person => {
   if (process.env.BUCKET_NAME) throw Error('This uses the stand-in bucket')
@@ -113,6 +122,11 @@ run(async person => {
   const bea = await person('dance', `bea@${n}.example.com`, new URL(sent.url).pathname + new URL(sent.url).search)
   await until('opens at that part', async () => /0:06[\s\S]*0:07\.2/.test(await said(bea)) && await film(bea, 'v.currentTime >= 5.9 && v.currentTime < 7.5'), LONG)
   await shot(bea, 'dance-film-shared')
+  await checkNudgeLabels(bea, 0.5)
+  await dragEnd(bea, 'start').press('Shift+ArrowLeft')
+  await until('the default coarse start moves 0.5 s', () => bea.url().includes('from=5.5&to=7.2'))
+  await dragEnd(bea, 'end').press('Shift+ArrowRight')
+  await until('the default coarse end moves 0.5 s', () => bea.url().includes('from=5.5&to=7.7'))
   await bea.close()
 
   // The player is the whole screen, and a finger across the picture steps to the video beside it in the list, and back.
@@ -187,7 +201,32 @@ run(async person => {
   await shot(p, 'dance-film-offline')
   await film(p, 'v.currentTime = v.duration - .2')
   await until('finished', () => film(p, 'v.ended'))
+  const duration = await film(p, 'v.duration')
   await p.goBack()
   await until('Back closes it', () => closed(p))
   await until('watched on this device', has(p, 'Watched'))
+
+  // Open the kept test picture with a per-film override through the shared player's API.
+  await recording.evaluate(async row => {
+    const { films } = await import('/next/film.js')
+    const [, key, version] = row.dataset.playback.match(/^film (\S+) (.*)$/)
+    films({ moved: loop => { window.testLoop = loop }, saved: new Map(), closed() {} }).show({
+      key, version, title: 'One-second nudges', nudge: 1, clip: { from: .2, to: 19.8 }
+    })
+  })
+  await until('the configured player is ready', () => film(p, 'v.readyState >= 2'))
+  await checkNudgeLabels(p, 1)
+  const move = async (end, keys, from, to, what) => {
+    await dragEnd(p, end).press(keys)
+    const got = await p.evaluate(() => window.testLoop)
+    check(what, got?.[0] === from && got?.[1] === to, got)
+  }
+  await move('start', 'Shift+ArrowRight', 1.2, 19.8, 'the configured start moves 1 s')
+  await move('end', 'Shift+ArrowLeft', 1.2, 18.8, 'the configured end moves 1 s')
+  await move('start', 'ArrowLeft', 1.1, 18.8, 'the fine start still moves 0.1 s')
+  await move('end', 'ArrowRight', 1.1, 18.9, 'the fine end still moves 0.1 s')
+  await move('start', 'Shift+ArrowLeft', .1, 18.9, 'the start moves back 1 s')
+  await move('end', 'Shift+ArrowRight', .1, 19.9, 'the end moves forward 1 s')
+  await move('start', 'Shift+ArrowLeft', 0, 19.9, 'the start stops at zero')
+  await move('end', 'Shift+ArrowRight', 0, duration, 'the end stops at the duration')
 })
