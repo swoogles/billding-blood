@@ -1,7 +1,8 @@
 // Copies of Vault videos kept on this device, and proof that a file is the one that was saved. Nothing here makes a request:
 // a copy is only ever written from bytes the caller already has. A file is ready only when its size and root match the
 // reference that finish(root) trusted. IndexedDB holds metadata and handles, never video. Copies live in our own folder of
-// origin-private storage; a file the user picked is only ever read, and forgotten on remove, never deleted.
+// origin-private storage, as one file per slice until the copy is whole and then joined into one; a file the user picked is
+// only ever read, and forgotten on remove, never deleted.
 export const PART_BYTES = 8 * 1024 * 1024
 const DB = 'local-media', RECORDS = 'records', DIR = 'local-media', WEEK = 7 * 24 * 60 * 60 * 1000
 
@@ -26,6 +27,7 @@ export function capabilities() {
 }
 
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+const unhex = text => Uint8Array.from(text.match(/../g), pair => parseInt(pair, 16))
 const sha256 = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
 const sliceOf = (file, n, size) => file.slice(n * PART_BYTES, Math.min((n + 1) * PART_BYTES, size))
 
@@ -38,6 +40,12 @@ async function measure(file, size) {
     digests.push(hex(raw))
   }
   return { root: hex(await sha256(hashes)), digests }
+}
+// The root of a copy from its slice digests (hex), as measure() gives it from the bytes.
+export async function rootOfDigests(digests) {
+  const raw = new Uint8Array(digests.length * 32)
+  digests.forEach((text, n) => raw.set(unhex(text), n * 32))
+  return hex(await sha256(raw))
 }
 async function verified(file, rec) {
   return file.size === rec.bytes && (await measure(file, rec.bytes)).root === rec.root
@@ -105,13 +113,24 @@ async function copyNamed(name, create) {
 }
 const nameFor = async k => hex(await sha256(new TextEncoder().encode(k))) + '.bin'
 
+// A partial copy is one file per slice, each written once. A write into a file that already holds bytes copies them all, so
+// writing a long copy slice by slice into one file took time that grew with its length. The slices are joined at finish.
+const slices = size => Math.ceil(size / PART_BYTES)
+const sliceName = (name, n) => `${name}.${n}`
+// Removes the slice files of a copy of `size` bytes that are there, and the joined copy when asked. Missing ones are fine.
+async function clearCopy(name, size, joined) {
+  const dir = await folder(false)
+  if (!dir) return
+  const names = [...Array.from({ length: slices(size) }, (_, n) => sliceName(name, n)), ...(joined ? [name] : [])]
+  for (const entry of names) {
+    try { await dir.removeEntry(entry) } catch (err) { if (err?.name !== 'NotFoundError') throw classify(err) }
+  }
+}
+
 // Forgets a scope and deletes its copy when we made one. A file the user picked is only forgotten.
 async function discard(k) {
   const rec = await load(k)
-  if (rec?.target === 'opfs') {
-    const dir = await folder(false)
-    try { if (dir) await dir.removeEntry(rec.file) } catch (err) { if (err?.name !== 'NotFoundError') throw classify(err) }
-  }
+  if (rec?.target === 'opfs') await clearCopy(rec.file, rec.bytes, true)
   await drop(k)
 }
 
@@ -208,38 +227,64 @@ export async function prepare(d, target) {
   const resume = !!prior && prior.bytes === size
     && (copy ? prior.target === 'opfs' : prior.target === 'handle' && await sameEntry(prior.handle, target))
   const done = resume ? prior.done : 0
-  if (copy) await room(size - done)
+  // The slices, then the joined copy beside them.
+  if (copy) await room(2 * size - done)
   const name = copy ? await nameFor(k) : undefined
-  const fh = copy ? await stage(async () => (await folder(true)).getFileHandle(name, { create: true })) : target
-  if (!resume) await stage(async () => (await fh.createWritable()).close())
+  if (copy && !resume) await stage(async () => { await folder(true); await clearCopy(name, Math.max(size, prior?.bytes ?? 0), true) })
+  if (!copy && !resume) await stage(async () => (await target.createWritable()).close())
   await save({
     key: k, origin: location.origin, account: d.account, item: d.item, version: d.version, bytes: size,
     target: copy ? 'opfs' : 'handle', file: name, handle: copy ? undefined : target,
     partial: true, done, digests: resume ? prior.digests : [], root: null, active: Date.now(),
   })
-  return sinkFor(k, fh, size)
+  return sinkFor(k, copy ? { name } : { handle: target }, size)
 }
 
-function sinkFor(k, fh, size) {
+// Writes `bytes` at `offset` of a file and closes it, so the write is durable once this resolves. A new file (offset null)
+// is written from its start, which costs nothing to make; a kept one is written into place.
+async function writeAll(fh, offset, bytes) {
+  const w = await fh.createWritable(offset === null ? {} : { keepExistingData: true })
+  try {
+    if (offset !== null) await w.seek(offset)
+    await w.write(bytes)
+    await w.close()
+  } catch (err) {
+    await w.abort().catch(() => {})
+    throw err
+  }
+}
+
+function sinkFor(k, where, size) {
+  const { name, handle } = where, copy = name !== undefined
   const touch = async patch => {
     const rec = await load(k)
     if (rec) await save({ ...rec, ...patch, active: Date.now() })
+  }
+  // The slice as the copy holds it now: its file for a copy, the slice of the picked file otherwise. Null when there's none.
+  const pieceOf = async (n, file) => {
+    if (!copy) return file ? sliceOf(file, n, size) : null
+    const dir = await stage(() => folder(false))
+    if (!dir) return null
+    try { return await (await dir.getFileHandle(sliceName(name, n))).getFile() } catch (err) {
+      if (err?.name === 'NotFoundError') return null
+      throw classify(err)
+    }
+  }
+  const holds = async (n, want, file) => {
+    const piece = await pieceOf(n, file)
+    return !!piece && hex(await sha256(await piece.arrayBuffer())) === want
   }
   return {
     // Durable once it resolves: the stream is closed before anything may record these bytes as done.
     async write(offset, bytes) {
       if (!Number.isSafeInteger(offset) || offset < 0 || !(bytes instanceof Uint8Array) || offset + bytes.length > size) throw new LocalMediaError('failed')
-      await stage(async () => {
-        const w = await fh.createWritable({ keepExistingData: true })
-        try {
-          await w.seek(offset)
-          await w.write(bytes)
-          await w.close()
-        } catch (err) {
-          await w.abort().catch(() => {})
-          throw err
-        }
-      })
+      if (copy) {
+        // A whole slice, in its own file: offset and length are the slice's, so each slice is written once.
+        if (offset % PART_BYTES !== 0 || bytes.length !== Math.min(PART_BYTES, size - offset)) throw new LocalMediaError('failed')
+        await stage(async () => writeAll(await (await folder(true)).getFileHandle(sliceName(name, offset / PART_BYTES), { create: true }), null, bytes))
+      } else {
+        await stage(() => writeAll(handle, offset, bytes))
+      }
       await touch({})
     },
     // Records progress: whole slices, and the last one only when it is the end of the file.
@@ -255,19 +300,41 @@ function sinkFor(k, fh, size) {
       const rec = await load(k)
       if (!rec) throw new LocalMediaError('failed')
       let file = null
-      try { file = await fh.getFile() } catch (err) { if (err?.name !== 'NotFoundError') throw classify(err) }
+      if (!copy) try { file = await handle.getFile() } catch (err) { if (err?.name !== 'NotFoundError') throw classify(err) }
       let keep = 0
-      while (file && keep < rec.digests.length && hex(await sha256(await sliceOf(file, keep, size).arrayBuffer())) === rec.digests[keep]) keep++
+      while (keep < rec.digests.length && await holds(keep, rec.digests[keep], file)) keep++
       const digests = rec.digests.slice(0, keep), done = keep === rec.digests.length ? rec.done : keep * PART_BYTES
       await save({ ...rec, digests, done, active: Date.now() })
       return { done, digests: [...digests] }
     },
-    // Trusts `root` only after every byte is present and the copy, read back, matches both it and the recorded digests.
+    // Trusts `root` only after every byte is present. A copy's slices are joined into its file as each is read back and
+    // checked, so what's joined is what was hashed; a picked file is read back and checked against both.
     async finish(root) {
       const rec = await load(k)
-      if (!rec?.partial || rec.done !== size || rec.digests.length !== Math.ceil(size / PART_BYTES)) throw new LocalMediaError('partial')
+      if (!rec?.partial || rec.done !== size || rec.digests.length !== slices(size)) throw new LocalMediaError('partial')
       if (typeof root !== 'string' || !/^[0-9a-f]{64}$/.test(root)) throw new LocalMediaError('failed')
-      const file = await stage(() => fh.getFile())
+      if (copy) {
+        if (await rootOfDigests(rec.digests) !== root) { await discard(k); return out('changed') }
+        const dir = await stage(() => folder(true))
+        const joined = await stage(() => dir.getFileHandle(name, { create: true }))
+        const w = await stage(() => joined.createWritable())
+        try {
+          for (let n = 0; n < rec.digests.length; n++) {
+            const piece = await pieceOf(n)
+            const bytes = piece && await piece.arrayBuffer()
+            if (!bytes || hex(await sha256(bytes)) !== rec.digests[n]) { await w.abort(); await discard(k); return out('changed') }
+            await w.write(bytes)
+          }
+          await w.close()
+        } catch (err) {
+          await w.abort().catch(() => {})
+          throw classify(err)
+        }
+        await stage(() => clearCopy(name, size, false))
+        await touch({ partial: false, root, done: size })
+        return out('ready', { ...rec, done: size }, await stage(() => joined.getFile()))
+      }
+      const file = await stage(() => handle.getFile())
       const back = await measure(file, size)
       if (file.size !== size || back.root !== root || back.digests.some((h, n) => h !== rec.digests[n])) {
         await discard(k)

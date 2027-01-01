@@ -156,9 +156,9 @@ scene('a quota error while writing is quota, and an abort leaves nothing', true,
     const { LM, T } = window, d = T.descriptor('acct-q'), A = T.make(1)
     const original = FileSystemFileHandle.prototype.createWritable
     let calls = 0
-    // The first stream is the empty copy; the second is the first slice; the third is the second slice, and the browser is full.
+    // The first stream is the first slice; the second is the second slice, and the browser is full.
     FileSystemFileHandle.prototype.createWritable = function (...args) {
-      return ++calls === 3 ? Promise.reject(new DOMException('full', 'QuotaExceededError')) : original.apply(this, args)
+      return ++calls === 2 ? Promise.reject(new DOMException('full', 'QuotaExceededError')) : original.apply(this, args)
     }
     try {
       const sink = await LM.prepare(d, 'opfs')

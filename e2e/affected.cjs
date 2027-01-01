@@ -9,7 +9,7 @@ const OWN = require('./suites.cjs')
 const HELPERS = new Set(['shots', 'measure', 'frames', 'behavior', 'runtime_smoke', 'current'])
 
 // Standalone suites that run in WebKit too.
-const BOTH = ['page_trouble', 'bucket_transfer', 'local_media']
+const BOTH = ['page_trouble', 'bucket_transfer', 'local_media', 'media_transfer']
 
 function all() {
   const out = OWN.flatMap(name => (BOTH.includes(name) ? ['chromium', 'webkit'] : ['chromium'])
