@@ -175,7 +175,15 @@ priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
             break
         }
         let song = all[i].in_song(sheet, long)
-        rows.push(.Recording { place, label: all[i].title.clone(), progress, percent, detail: txt.dotted([move song, move going]), msg: Message.press<Msg>(.Watch(i)),
+        let ticks: Vec<f64> = []
+        let duration = long ?? 0.0
+        if all[i].songOffset is .Some(offset) && duration > 0.0 {
+            for cue in sheet.cues {
+                let at = cue.at - offset
+                if at >= 0.0 && at < duration { ticks.push(100.0 * at / duration) }
+            }
+        }
+        rows.push(.Recording { place, label: all[i].title.clone(), progress, percent, duration, ticks, index: i, detail: txt.dotted([move song, move going]),
             beside: if m.is_dancer() && m.dance.view.may_change(all[i]) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }

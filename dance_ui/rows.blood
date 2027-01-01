@@ -21,7 +21,7 @@ pub enum Row<Msg> {
     /// One of many to choose from. `after` follows the label, `detail` goes below, and `beside` is something
     /// else to do with it.
     Pick { label: str, after: str, detail: str, msg: Msg, beside: Option<Button<Msg>> },
-    Recording { place: str, label: str, detail: str, progress: str, percent: f64, msg: Msg, beside: Option<Button<Msg>> },
+    Recording { place: str, label: str, detail: str, progress: str, percent: f64, duration: f64, ticks: Vec<f64>, index: u64, beside: Option<Button<Msg>> },
     /// Something to check off, or with an option row, to turn on.
     Check { name: str, detail: str, checked: bool, msg: Msg, beside: Option<Button<Msg>> },
     /// Something to read, with small print below.

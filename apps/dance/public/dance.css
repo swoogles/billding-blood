@@ -14,7 +14,14 @@ body { height:100dvh; display:grid; grid-template:"page page" minmax(0,1fr) "bar
 #dance .card p { white-space:pre-line }
 #dance .card .line { margin-top:8px }
 #dance small { display:block; color:var(--soft) }
-#dance .played { height:4px; background:var(--signal); border-radius:2px }
+#dance .strip { display:flex; position:relative; overflow:hidden; border-radius:12px 12px 0 0; height:clamp(56px,14vw,80px); background:var(--plum) }
+#dance .strip button { flex:1; padding:0; border:none; border-radius:0; color:var(--card); background:transparent center/cover }
+#dance .strip button:focus-visible { outline:3px solid var(--sun); outline-offset:-3px }
+#dance .strip:not([data-ready]) .frame, #dance .strip[data-ready] .placeholder { display:none }
+#dance .strip .frame + .frame { border-left:1px solid var(--plum) }
+#dance .strip .tick { position:absolute; bottom:0; height:40%; width:2px; background:var(--card); box-shadow:0 0 3px var(--plum); pointer-events:none }
+#dance .played { position:absolute; bottom:0; height:4px; background:var(--signal); pointer-events:none }
+#dance .strip + .line .choice { border-top-left-radius:0; border-top-right-radius:0 }
 #dance :is(button,a) { box-sizing:border-box; height:auto; min-height:44px; white-space:normal; overflow-wrap:anywhere; padding:8px 12px; border:2px solid var(--plum); background:var(--card); color:var(--plum); border-radius:12px; font:600 1rem system-ui; text-decoration:none }
 #dance a { display:inline-block }
 #dance .primary { color:var(--card); background:var(--purple) }

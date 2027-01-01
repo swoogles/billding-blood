@@ -36,6 +36,9 @@ run(async person => {
 
   const p = await person('dance', ANA, `${HOME}?show=videos`)
   await until('the video', has(p, `Walk on ${n}`), LONG)
+  const recording = p.locator('[data-playback]', { hasText: `Walk on ${n}` })
+  check('a placeholder before it is kept', await recording.locator('.placeholder').isVisible())
+  check('no file requested for a strip', await p.evaluate(() => !performance.getEntriesByType('resource').some(r => new URL(r.name).pathname.endsWith('/file'))))
   await ready(p)
   await open(p)
   await until("says so when it isn't there", async () => /isn't there any more/.test(await said(p)), LONG)
@@ -46,7 +49,7 @@ run(async person => {
   // It grows out of its row in the list.
   await p.evaluate(() => { window.grew = null; const was = Element.prototype.animate; Element.prototype.animate = function (frames, o) { if (this.id === 'film' && frames.clipPath) window.grew = frames.clipPath[0]; return was.call(this, frames, o) } })
   await open(p)
-  const row = await p.getByRole('button', { name: new RegExp(`Walk on ${n}`) }).boundingBox()
+  const row = await recording.boundingBox()
   const grew = await until('grown out of its row', () => p.evaluate(() => window.grew))
   check('from where its row is', grew.startsWith(`inset(${row.y}px`) || Math.abs(parseFloat(grew.slice(6)) - row.y) < 2, [grew, row])
   await until('it opens and plays', () => film(p, 'v.currentTime > .3 && !v.paused'), LONG)
@@ -116,10 +119,24 @@ run(async person => {
   await until('progress on the row', async () => await has(p, 'Left off at 0:09')() && await p.locator('[data-playback]', { hasText: `Walk on ${n}` }).locator('.played').isVisible())
 
   // From here on, the device's own copy.
+  await until('frames kept by key and version', () => recording.evaluate(async row => {
+    const { readRecord } = await import('/next/files.js')
+    const [, key, version] = row.dataset.playback.match(/^film (\S+) (.*)$/)
+    const strip = await readRecord(['filmstrip', key])
+    return strip?.version === version && strip.frames.length === 5
+  }), LONG)
   held.clear()
   await down()
   await p.reload()
   await until('the list with the server gone', has(p, `Walk on ${n}`, 'Left off at 0:09'), LONG)
+  await until('five cached frames offline', () => recording.locator('.frame').evaluateAll(bs =>
+    bs.length === 5 && bs.every(b => getComputedStyle(b).backgroundImage.includes('data:image/jpeg'))), LONG)
+  await recording.locator('.frame').nth(3).click()
+  await until('that frame with no loop', async () => p.url().includes('from=') && !p.url().includes('&to=') &&
+    await film(p, 'Math.abs(v.currentTime - v.duration * .7) < 1') && await p.locator('#film .loop-chip').isHidden(), LONG)
+  await film(p, 'v.pause() ?? (v.currentTime = 9)')
+  await inFilm(p, 'Close')
+  await until('back from the frame', () => closed(p))
   await open(p)
   await until('it plays from the device, where they left off', () => film(p, 'v.readyState >= 2 && v.currentTime >= 9 && v.currentTime < 12'), LONG)
   await shot(p, 'dance-film-offline')

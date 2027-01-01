@@ -7,6 +7,7 @@ import { taken } from './photos.js'
 import { kept, outbox } from './outbox.js'
 import { sounds, sendSound } from './sound.js'
 import { films } from './film.js'
+import { filmstrip } from './thumbs.js'
 import { snapshot, sendStraight } from './files.js'
 import { awake } from './awake.js'
 import { here } from './start.js'
@@ -51,9 +52,31 @@ async function share(path, text) {
 const sound = sounds({ said: state => tell(20, state), pressed: key => tell(4, key), trouble: say })
 export const soundNow = () => sound.now()
 let previousPlayback = '[]'
+const strips = new WeakMap()
+function fillStrip(row, place) {
+  const strip = row.querySelector('.strip')
+  if (!strip) return
+  if (!strips.has(strip)) {
+    strips.set(strip, null)
+    const [, key, version] = place.match(/^film (\S+) (.*)$/)
+    filmstrip(key, version).then(result => {
+      if (!result || !strip.isConnected || row.dataset.playback !== place) return
+      strips.set(strip, result)
+      saved.set(`duration ${place}`, String(result.duration))
+      playback()
+    })
+  }
+  const result = strips.get(strip)
+  if (!result || strip.dataset.ready) return
+  const buttons = strip.querySelectorAll('.frame')
+  if (buttons.length !== result.frames.length) return
+  buttons.forEach((b, i) => { b.style.backgroundImage = `url(${result.frames[i]})` })
+  strip.dataset.ready = 'yes'
+}
 function playback() {
   const rows = Array.from(island.querySelectorAll('[data-playback]'), row => {
     const place = row.dataset.playback, value = saved.get(place)
+    fillStrip(row, place)
     return { place, at: Number(value) || 0, watched: value === 'watched', duration: Number(saved.get(`duration ${place}`)) || 0 }
   })
   const text = JSON.stringify(rows.filter(p => p.at || p.watched || p.duration))
@@ -66,13 +89,17 @@ const film = films({
   saved, share, remembered: playback, closed: () => tell(4, 'FilmClosed'),
   measured: (key, seconds) => {
     const row = [...island.querySelectorAll('[data-playback]')].find(r => r.dataset.playback.startsWith(`film ${key} `))
-    if (row) saved.set(`duration ${row.dataset.playback}`, String(seconds))
+    if (row) {
+      saved.set(`duration ${row.dataset.playback}`, String(seconds))
+      const strip = row.querySelector('.strip')
+      if (strip && !strip.dataset.ready) strips.delete(strip)
+    }
     tell(4, `FilmLength:${key} ${seconds}`)
   },
   recounted: (key, first) => tell(4, `FilmBeats:${key} ${first}`),
   stepped: by => tell(4, `FilmStep:${by}`),
-  // Its row in the list of videos, found by its title.
-  origin: ({ title }) => [...document.querySelectorAll('#dance main button.choice')].find(b => b.textContent.trim() === title)?.closest('.line'),
+  origin: ({ key, version, title }) => [...island.querySelectorAll('[data-playback]')].find(r => r.dataset.playback === `film ${key} ${version}`)
+    ?? [...island.querySelectorAll('main button.choice')].find(b => b.textContent.trim() === title)?.closest('.line'),
   moved(part) {
     const url = new URL(location.href)
     for (const [i, k] of ['from', 'to'].entries()) part ? url.searchParams.set(k, part[i]) : url.searchParams.delete(k)

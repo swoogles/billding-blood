@@ -34,7 +34,7 @@ pub enum DanceMsg {
     /// For a leader: a link to one of their pieces, by place among the pieces, for its dancers to open without signing in.
     Crew(u64),
     /// By place among the videos on screen.
-    Watch(u64), Film, Retitle(u64),
+    Watch(u64), Frame(u64, f64), Film, Retitle(u64),
     /// The music for one of the pieces, by place, one of its cues, and the button that plays and pauses.
     Music(u64), Cue(u64), Play, Stage,
     Reload,
@@ -438,6 +438,10 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
         .Songs => {
             let all = m.dance.playable()
             m.dance_go_to(DancePlace { screen: "music", piece: if all.len() == 1 { all[0].piece.clone() } else { "" } })
+        },
+        .Frame(i, at) => {
+            let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
+            if i < all.len() && all[i].ready { m.dance_go_to(DancePlace { screen: "videos", video: all[i].id.clone(), from: "$at" }) }
         },
         .Watch(i) => {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
