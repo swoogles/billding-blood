@@ -56,7 +56,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V06 | DONE | V05 | lead | grants,auth,server-tests | plan-vault-video-V06 | Member grant routes and recipient /watch, /api/vault/received; S all good, ship check passed. V07 and V08 next. |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
-| V09 | CLAIMED | V01,V04 | worker | local-store | plan-vault-video-V09 | Haiku on 8537073; web/local-media.js per V01 with synthetic-file tests |
+| V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
 | V10 | OPEN | V09,V08 | worker | transfer | - | Resume range writes |
 | V11 | OPEN | V09,V02 | worker | player,dance-tests | - | Local source before stream |
 | V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
@@ -391,3 +391,14 @@ active recipient whose ask returns exactly to their `/watch/{id}`. The media rou
 placeholder until V08; the page a placeholder until V12. S all good (recipient non-member denied every
 member route, no invitation ID logged); 49 Blood tests; ship check 793 Blood, 95 suites (three WebKit
 passed on retry while V09 ran; vault/preview reran clean in both). V07 and V08 next; V09 in progress.
+
+2027-01-01 · V09 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V09, Haiku, Opus review.
+Worker b61c9b1 (rebased): `web/local-media.js` per V01 plus `e2e/local_media.cjs` (Chromium and
+WebKit). Same-size change, denied permission, quota, cleared storage, account isolation, sweep and zero
+requests covered in Chromium; WebKit's rejected OPFS reports unsupported, so trust there needs a picked
+file or V13's browser download fallback. Failures throw `LocalMediaError` with `.result`; `prepare`
+refuses a complete copy (`exists`). For V10: hold a Web Lock per scope (the module takes none);
+`write` reopens `createWritable({keepExistingData:true})` each call, which may copy the whole file
+in Chromium, so measure on a large file and batch; a user-picked handle shows partial bytes, so stage
+in OPFS or label it unresumable; every resolve rehashes the whole file (≈1 GB for 2 h). Ship check
+793 Blood, 97 suites (five flaky on retry under concurrent load); lead reran local_media clean.
