@@ -8,8 +8,8 @@ if (process.argv[2] === 'test') {
 }
 
 // The page keeps its edits in outbox.js and the stage's drafts in IndexedDB. A worker caching /api/dance would also
-// intercept ranged video and private stage data.
-await next({ app: 'dance', name: 'Move the Butte', css: 'dance.css', own: ['icon'], kept: [], extra(site) {
+// intercept ranged video and private stage data. A crew link's code has to reach the server, which keeps it in a cookie.
+await next({ app: 'dance', name: 'Move the Butte', css: 'dance.css', own: ['icon'], kept: [], doors: ['crew'], extra(site) {
   // What other apps' pages share: films, songs and their tempo, files kept on the device, photos for forms, 3D views.
   for (const file of ['photos', 'thumbs', 'files', 'sound', 'tempo', 'film', 'counts', 'view3d', 'awake']) {
     fs.copyFileSync(`web/${file}.js`, `${site}/${file}.js`)

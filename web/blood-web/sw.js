@@ -10,8 +10,9 @@
 // An entry ending in / stands for every path under it. Signing out deletes NAME-data and NAME-outbox (web/blood-web/start.js).
 // Where this is the app's main page (tools/main_page.mjs), it has taken the canvas page's worker's place at /, and deletes that one's
 // releases (web/sw.js's), though not what the canvas page kept in localStorage. Going to FROM, the addresses this page had before it
-// moved to /, lands at / with the same query.
-const VERSION = 'BUILD', FILES = ['FILES'], NAME = 'NAME', KEPT = ['KEPT'], QUEUED = ['QUEUED'], FROM = ['FROM']
+// moved to /, lands at / with the same query. Opening an address with one of the app's DOORS in its query goes to the server, which
+// has something to do with it first (Dance's crew=, server/dance_crew.blood), though a kept page would open at once.
+const VERSION = 'BUILD', FILES = ['FILES'], NAME = 'NAME', KEPT = ['KEPT'], QUEUED = ['QUEUED'], FROM = ['FROM'], DOORS = ['DOORS']
 const CACHE = `${NAME}-${VERSION}`, DATA = `${NAME}-data`, OUTBOX = `${NAME}-outbox`
 const GIVE_UP = 15_000 // on a dying signal a request can hang for minutes, holding up the rest
 
@@ -129,6 +130,7 @@ self.addEventListener('fetch', e => {
   if (method !== 'GET' && op && under(QUEUED, url.pathname)) return e.respondWith(write(e.request, op, url.pathname + url.search))
   if (method !== 'GET') return
   if (e.request.mode === 'navigate' && FROM.includes(url.pathname)) return e.respondWith(Response.redirect(new URL(`/${url.search}`, location).href, 302))
+  if (e.request.mode === 'navigate' && DOORS.some(d => url.searchParams.has(d))) return
   // A stream of news (EventSource) never ends, so it's never kept: it goes to the server as it is.
   if (e.request.headers.get('accept')?.includes('text/event-stream')) return
   if (under(KEPT, url.pathname)) return e.respondWith(url.search === '?kept' ? kept(url.pathname) : fresh(e.request, url.pathname))

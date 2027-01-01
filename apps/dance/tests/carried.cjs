@@ -119,6 +119,14 @@ run(async person => {
   await until('and on the schedule', async () => await tabs(crew) === 'Home Videos Music Schedule Share', LONG)
   const here = new URL((await sharing(crew)).url)
   check('the screen, with their code', here.searchParams.get('show') === 'schedule' && here.searchParams.get('crew') === code, here.href)
+  // Another piece's link, in the same browser: past the page the worker keeps, to the server, which keeps the new code.
+  await ready(crew)
+  sql(`UPDATE dance.crew_links SET off_at = now() WHERE piece = 'roller-disco' AND off_at IS NULL;
+    INSERT INTO dance.crew_links (code, piece, made_by, until) VALUES ('disco-${n}', 'roller-disco', 'test', now()::date + 30)`)
+  await crew.goto(`${crew.site}/?crew=disco-${n}`)
+  check('that code leaves the address too', !crew.url().includes('crew='), crew.url())
+  const theirs = await (await crew.api('GET', '/api/dance')).json()
+  check('the other piece now', theirs.crew === 'roller-disco', theirs.crew)
 
   // The schedule and the calendars, Google's among them where it has made them.
   sql(`INSERT INTO dance.google_calendars (name, value) VALUES ('uprising.ics', 'made@example.com'), ('public/uprising.ics', 'made@example.com') ON CONFLICT (name) DO UPDATE SET value = excluded.value`)
