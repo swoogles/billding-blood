@@ -9,7 +9,7 @@ const { homedir } = require('os')
 const { join } = require('path')
 const { promisify, isDeepStrictEqual } = require('util')
 const { url } = require('./copies.cjs')
-const { run, sql, check, until, held, hold, down, up, serverErrors, serverLog, mail, nap, DB, PORT } = require('./harness.cjs')
+const { run, sql, check, until, held, hold, down, up, serverErrors, serverLog, mail, nap, uploads, DB, PORT } = require('./harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
 const sha = b => crypto.createHash('sha256').update(b).digest()
@@ -250,6 +250,46 @@ run(async person => {
     sql(`SELECT count(*) FROM vault.items WHERE id = '${lagging}'`) === '1' && sql(`SELECT count(*) FROM vault.uploads WHERE id = '${lagging}'`) === '0')
   check('which records it as multipart complete', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${lagging}'`) === 't')
   check('the links never show their signature in the log', !serverLog().includes('X-Amz-Signature'))
+
+  // Sizes. An original is one byte to 20 GB, kept full size (vault.limits, V5 of the vault migrations). A pending upload begun
+  // under the old 4 GB check resumes and finishes after the migration. Nothing here moves bytes: the stand-in bucket holds none.
+  // Each begins its own upload: a fingerprint is one upload per owner, so the sizes here are told apart by their name.
+  const began = (size, name = `size-${size}.webm`, bytes = Buffer.from(name)) => api(member, 'POST', '/api/vault/uploads', { name, kind: 'video/webm', size, fingerprint: fingerprint(bytes) })
+  check('an empty original is refused', (await began(0)).status === 400)
+  const older = await began(17, 'older.webm', FILE)
+  check('a pending upload begun under the old 4 GB check', older.status === 200 && sql(`SELECT bytes FROM vault.uploads WHERE id = '${older.body.id}'`) === '17')
+  sql('ALTER TABLE vault.uploads DROP CONSTRAINT uploads_bytes_check, ADD CONSTRAINT uploads_bytes_check CHECK (bytes BETWEEN 1 AND 4000000000)')
+  // Run as the migration runner runs it: in the vault schema.
+  execFileSync('psql', ['-v', 'ON_ERROR_STOP=1', '-q', '-f', join(__dirname, '../migrations/vault/V5__larger_originals.sql'), DB], { env: { ...process.env, PGOPTIONS: '-c search_path=vault' } })
+  const limit = sql("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'uploads_bytes_check'")
+  check('the migration allows 20 GB, and keeps what was there', limit.includes("bytes <= '20000000000'::bigint") && limit.includes('bytes >= 1') && !limit.includes('4000000000') &&
+    sql(`SELECT count(*) FROM vault.uploads WHERE id = '${older.body.id}' AND bytes = 17`) === '1')
+  const resumed = await api(member, 'POST', `/api/vault/uploads/${older.body.id}/resume`, { fingerprint: fingerprint(FILE) })
+  check('the pending upload resumes after the migration', resumed.status === 200, resumed.body)
+  const olderSlice = (await api(member, 'POST', `/api/vault/uploads/${older.body.id}/parts/1`, { fingerprint: fingerprint(FILE) })).body
+  check('and its part goes up', (await fetch(olderSlice.url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: FILE })).status === 200)
+  check('and finishes as one item, with the upload gone', (await api(member, 'POST', `/api/vault/uploads/${older.body.id}/finish`, { fingerprint: fingerprint(FILE) })).status === 204 &&
+    sql(`SELECT count(*) FROM vault.items WHERE id = '${older.body.id}' AND bytes = 17`) === '1' && sql(`SELECT count(*) FROM vault.uploads WHERE id = '${older.body.id}'`) === '0')
+
+  const started = uploads.size
+  const fourGb = await began(4000000001)
+  check('one byte more than the old 4 GB is accepted', fourGb.status === 200)
+  const twenty = await began(20000000000)
+  check('20 GB is accepted, as a multipart upload, its size whole in JSON', twenty.status === 200 && typeof twenty.body.id === 'string' &&
+    sql(`SELECT bytes FROM vault.uploads WHERE id = '${twenty.body.id}'`) === '20000000000', twenty.body)
+  check('which the bucket is told to start, for both', uploads.size === started + 2)
+  const beyond = await began(20000000001)
+  check('one byte more is refused before any upload starts', beyond.status === 400 && uploads.size === started + 2, beyond.body)
+  check('and nothing of it is kept', sql(`SELECT count(*) FROM vault.uploads WHERE bytes = 20000000001`) === '0')
+  // A single PUT is the whole file in one request: refused over 8 MiB, with the reason; accepted at it.
+  const single = await member.api('POST', '/api/vault/items', { name: 'tall.webm', kind: 'video/webm', size: 8388609 })
+  const why = await single.text()
+  check('a single PUT ticket over 8 MiB is refused, and says to send it in parts', single.status() === 400 && why.includes('goes in parts'), { status: single.status(), why })
+  const atLimit = await api(member, 'POST', '/api/vault/items', { name: 'edge.webm', kind: 'video/webm', size: 8388608 })
+  check('a single PUT ticket at 8 MiB is still given', atLimit.status === 200 && typeof atLimit.body.url === 'string', atLimit.body)
+  for (const id of [fourGb.body.id, twenty.body.id]) {
+    check('the sizes test cancels its uploads', (await api(member, 'DELETE', `/api/vault/uploads/${id}`)).status === 204)
+  }
 
   // Until someone stops sharing it, it runs out, or the item is deleted.
   const listed = (await api(member, 'GET', '/api/vault/links')).body.links

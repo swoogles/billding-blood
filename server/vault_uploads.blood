@@ -7,7 +7,6 @@ priv const VAULT_RESUME: u32 = 1512
 priv const VAULT_PART: u32 = 1513
 priv const VAULT_FINISH: u32 = 1514
 priv const VAULT_CANCEL: u32 = 1515
-priv const VAULT_PART_BYTES: u64 = 8388608
 
 fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/vault/uploads", VAULT_PENDING)?
@@ -19,7 +18,7 @@ fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 }
 
 // The device can compute this without holding a whole video: SHA-256 of the concatenated
-// binary SHA-256 digests of its 8 MiB slices, in order, as 64 lower-case hex digits.
+// binary SHA-256 digests of its slices (vault.limits.PART_BYTES each, but the last), in order, as 64 lower-case hex digits.
 @derive(std.Json)
 priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str }
 @derive(std.Json)
@@ -53,7 +52,7 @@ priv fn vault_begin(bucket: Bucket, who: str, file: VaultBegin) -> str
         ON CONFLICT (owner, fingerprint) DO UPDATE SET touched_at = now()
         WHERE u.bytes = EXCLUDED.bytes AND u.mime = EXCLUDED.mime AND u.name = EXCLUDED.name
         RETURNING id
-        """, [t(fresh), t(who), t(file.fingerprint), t(file.name), t(file.kind), t("${file.size}"), t("$VAULT_PART_BYTES")])?
+        """, [t(fresh), t(who), t(file.fingerprint), t(file.name), t(file.kind), t("${file.size}"), t("${vault.limits.PART_BYTES}")])?
     let .Some(id) = first_of(found) else { fail asks("That file doesn't match the unfinished upload.") }
     if id == fresh {
         let upload = bucket.start_upload("vault/originals/$id", file.kind)?

@@ -1,0 +1,9 @@
+/// The most an original may be, and the size a file goes in parts from. The server refuses what's over either in one go, and the
+/// page sends what's over PART_BYTES in parts; web/apps/vault/app.json's shareMost is the same ORIGINAL_MOST, as the Vault tests check.
+namespace vault.limits
+
+/// 20 GB, kept full size. The migration that allows it is migrations/vault/V5.
+pub const ORIGINAL_MOST: u64 = 20000000000
+
+/// 8 MiB. A file over it is uploaded in parts, and a single PUT of one is refused. Each part but the last is this big.
+pub const PART_BYTES: u64 = 8388608

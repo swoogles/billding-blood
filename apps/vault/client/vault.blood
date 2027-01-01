@@ -249,8 +249,8 @@ pub const HOME: str = "/next/index.html"
 pub const LIST: str = "/api/vault"
 pub const ITEMS: str = "/api/vault/items"
 pub const UPLOADS: str = "/api/vault/uploads"
-/// Originals up to 4 GB each. The same cap for files shared in: web/apps/vault/app.json's `shareMost`.
-pub const MOST: u64 = 4000000000
+/// Originals up to 20 GB each: the server's cap too (vault.limits). The same cap for files shared in: web/apps/vault/app.json's `shareMost`.
+pub const MOST: u64 = vault.limits.ORIGINAL_MOST
 
 /// How often an open vault lists itself again, in seconds, so thumbnail links (good for five minutes at least) never run out; and
 /// how soon it looks again while a clip is being made.

@@ -4,6 +4,7 @@ Package {
     entry: "billding.main"
     deps: [
         Dep { name: "txt" }
+        Dep { name: "vault.limits" }
         Dep { name: "lines" }
         Dep { name: "list" }
         Dep { name: "sayings" }

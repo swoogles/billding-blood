@@ -248,7 +248,7 @@ priv const LOCK_ICON: str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"c
 priv fn question(s: State, mut v: web.View<Msg>) {
     match s.ask {
         .Nothing => {},
-        .Add => form("add", "Add photos and videos", "Originals up to 4 GB each, kept full size.", "Add", mut v) { v => files_field("Photos and videos", true, false, mut v) },
+        .Add => form("add", "Add photos and videos", "Originals up to ${MOST / 1000000000} GB each, kept full size.", "Add", mut v) { v => files_field("Photos and videos", true, false, mut v) },
         .Camera => form("camera", "Take photo or video", "Kept full size, like any other.", "Add", mut v) { v => files_field("Photo or video", false, true, mut v) },
         .Resume(id, name) => form("resume-$id", "Resume upload", "Choose the same file. Saved parts will be skipped.", "Resume", mut v) { v => files_field(name, false, false, mut v) },
         .Shared(names) => form("shared", "Add to the vault", "From the share sheet: $names. Kept full size, like any other.", "Add", mut v) { _ => },

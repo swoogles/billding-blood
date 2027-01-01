@@ -180,7 +180,7 @@ pub fn thumb_link(b: Bucket, id: str, now: i64) -> str {
 priv struct VaultOriginal { name: str, kind: str, size: u64, receipt: str = "" }
 
 fn vault_media_kind(mime: str, name: str, size: u64) -> str fails { Refusal } {
-    if size == 0 || size > 4000000000 { fail asks("Choose a non-empty file up to 4 GB.") }
+    if size == 0 || size > vault.limits.ORIGINAL_MOST { fail asks("Choose a non-empty file up to ${vault.limits.ORIGINAL_MOST / 1000000000} GB.") }
     if name.len() > 1024 { fail asks("That file name is too long.") }
     let kind = if mime.starts_with("image/") { "photo" } else if mime.starts_with("video/") { "video" }
         else { fail asks("Choose a photo or video.") }
@@ -198,6 +198,8 @@ priv fn vault_original(config: Config, req: http.Request, ticket: bool, who: str
     let file = sent<VaultOriginal>(req)?
     let mime = file.kind
     let kind = vault_media_kind(mime, file.name, file.size)?
+    // One PUT is the whole file in one request, which the bucket takes only up to 5 GiB. Over a part it goes in parts, where it resumes.
+    if ticket && file.size > vault.limits.PART_BYTES { fail asks("A file over 8 MiB goes in parts, so it can resume. Send it as a resumable upload.") }
     let .Some(bucket) = config.bucket else { fail Refusal { status: 503, why: "Storage is unavailable." } }
     let id = if ticket { fresh_id("vault-item")? } else { req.param(0) ?? "" }
     if !is_uuid(id) { fail no_such("item") }

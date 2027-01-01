@@ -12,7 +12,7 @@ const { fingerprint } = require('./lib/passkey.cjs')
 
 // A one-pixel PNG, for the files the share sheet is given.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-const MOST = 4000000000
+const MOST = 20000000000
 const WEBKIT = process.env.BROWSER === 'webkit'
 
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('button.tile')].map(b => b.querySelector('img')?.alt ?? b.querySelector('.name')?.textContent ?? ''))
@@ -66,7 +66,9 @@ run(async person => {
   // The one file the cap is checked against is the app's own, as tools/site.mjs and tools/blood_web.mjs put it in the worker.
   const app = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../web/apps/vault/app.json'), 'utf8'))
   const blood = fs.readFileSync(path.join(__dirname, '../client/vault.blood'), 'utf8')
-  check('the worker cap is the one Blood keeps originals to', app.shareMost === MOST && new RegExp(`MOST: u64 = ${MOST}\\b`).test(blood), { shareMost: app.shareMost })
+  const limits = fs.readFileSync(path.join(__dirname, '../../../vault_limits/limits.blood'), 'utf8')
+  check('the worker cap is the one Blood keeps originals to, which the server and the page share',
+    app.shareMost === MOST && new RegExp(`ORIGINAL_MOST: u64 = ${MOST}\\b`).test(limits) && blood.includes('MOST: u64 = vault.limits.ORIGINAL_MOST'), { shareMost: app.shareMost })
 
   sql('DELETE FROM vault.uploads; DELETE FROM vault.links; DELETE FROM vault.clips; DELETE FROM vault.items; DELETE FROM vault.passkeys')
   const p = await person('vault', 'ana@example.com', HOME)
@@ -78,7 +80,7 @@ run(async person => {
   if (!WEBKIT) await until('its worker looks after the page', () => p.evaluate(() => !!navigator.serviceWorker.controller))
 
   // Each reason the page can be sent back with says so (both browsers).
-  await refusal(p, 'big', 'Not added: one is over 4 GB')
+  await refusal(p, 'big', 'Not added: one is over 20 GB')
   await refusal(p, 'room', "doesn't have room to keep them first")
   await refusal(p, 'failed', "couldn't be kept on this device")
 
@@ -93,9 +95,9 @@ run(async person => {
     await w.evaluate(() => { self.SHARE_MOST = 10 })
     const big = await share(p, ['big.png'])
     check('over the cap is refused, and nothing is kept', big.includes('shared=0&why=big') && (await kept(p)) === '', { big, kept: await kept(p) })
-    await w.evaluate(() => { self.SHARE_MOST = 4000000000 })
+    await w.evaluate(() => { self.SHARE_MOST = 20000000000 })
     await p.goto(big)
-    await until('it says why', has(p, 'Not added: one is over 4 GB'))
+    await until('it says why', has(p, 'Not added: one is over 20 GB'))
 
     // Low on room: refused before anything is kept, even when it's under the cap.
     const w2 = await worker(p)

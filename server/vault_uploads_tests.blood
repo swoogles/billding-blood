@@ -1,5 +1,17 @@
 namespace billding
 
+// The limit is the shared one (vault.limits), and it's the same for the page (apps/vault/client's MOST, which its tests check).
+test "an original is one byte to twenty GB, and no more, whatever its type" {
+    assert (try vault_media_kind("video/mp4", "a.mp4", 0)).is_err()
+    assert (try vault_media_kind("video/mp4", "a.mp4", 1)).is_ok()
+    assert (try vault_media_kind("video/mp4", "a.mp4", 4000000001)).is_ok()
+    assert (try vault_media_kind("video/mp4", "a.mp4", vault.limits.ORIGINAL_MOST)).is_ok()
+    assert (try vault_media_kind("video/mp4", "a.mp4", vault.limits.ORIGINAL_MOST + 1)).is_err()
+    assert (try vault_media_kind("image/jpeg", "a.jpg", 20000000001)).is_err()
+    assert vault.limits.ORIGINAL_MOST == 20000000000
+    assert vault.limits.PART_BYTES == 8388608
+}
+
 test "part tickets stop at the last byte even for a four GB original" {
     let chunk: u64 = 8388608
     assert (vault_part_size(4000000000, chunk, 476) ?? 0) == chunk

@@ -14,6 +14,10 @@ const COMPLETE_DELAY_MS = 6500
 const partSize = number => number === LAST_PART ? LAST_BYTES : PART_BYTES
 
 async function largeMultipart() {
+  // The simulated object is the largest original, and its parts the size a file is split at: both from the shared limit.
+  const limits = readFileSync(require('node:path').join(__dirname, '../vault_limits/limits.blood'), 'utf8')
+  assert.equal(Number(/ORIGINAL_MOST: u64 = (\d+)/.exec(limits)[1]), TOTAL_BYTES, 'the simulated object is the largest original')
+  assert.equal(Number(/PART_BYTES: u64 = (\d+)/.exec(limits)[1]), PART_BYTES, 'and its parts are the size a file is split at')
   const id = 'test+/large='
   const parts = new Map()
   // Seed in reverse order with one gap after page one. Keep lengths and tags only.

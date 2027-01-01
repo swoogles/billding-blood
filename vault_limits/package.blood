@@ -1,0 +1,6 @@
+/// Vault's limits, which the server and the page both keep to: server/vault.blood and apps/vault/client.
+Package {
+    name: "vault.limits"
+    deps: []
+    caps: []
+}

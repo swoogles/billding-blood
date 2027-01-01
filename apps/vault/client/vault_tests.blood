@@ -25,6 +25,12 @@ fn open_with(items: Vec<Item>) -> State {
     s
 }
 
+test "the page keeps originals to the shared 20 GB, and sends that number whole" {
+    assert MOST == vault.limits.ORIGINAL_MOST && MOST == 20000000000
+    let sent = std.json.encode(Sending { handle: "photos-1", about: "{}" })
+    assert sent.contains("20000000000") && !sent.contains("e+") && !sent.contains("2e10")
+}
+
 test "dates by the month and day at home, lengths and parts as the player says them" {
     assert month_of("2027-01-01T05:00:00Z") == "December 2026"
     assert month_of("2027-01-01T08:00:00Z") == "January 2027"
@@ -301,7 +307,7 @@ test "shared links lists each invitation beside the public ones, and revoking on
 test "a share the device refuses says why and offers nothing; one that's turned down or fails is dropped, not offered again" {
     let s = open_with([])
     on(mut s, told("shared-in", 200, "{\"handle\":\"\",\"names\":[],\"refused\":\"big\"}"), mut web.Cmds.new<Msg>())
-    assert s.said.starts_with("Not added: one is over 4 GB") && s.ask == .Nothing && s.shared.is_empty()
+    assert s.said.starts_with("Not added: one is over 20 GB") && s.ask == .Nothing && s.shared.is_empty()
     let offered = "{\"handle\":\"h1\",\"names\":[\"a.png\"],\"refused\":\"\"}"
     on(mut s, told("shared-in", 200, offered), mut web.Cmds.new<Msg>())
     assert s.shared == "h1" && s.ask != .Nothing
