@@ -63,7 +63,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
 | V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Keep in this browser is unsupported in production until V22 exposes Content-Range. |
-| V16 | OPEN | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
+| V16 | CLAIMED | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | plan-vault-video-V16 | Haiku on db6943b; cap to 20,000,000,000 across DB, server, island, copy, shareMost; S M V |
 | V17 | OPEN | V16,V24 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
