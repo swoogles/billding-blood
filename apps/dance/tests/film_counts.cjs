@@ -171,10 +171,11 @@ run(async person => {
   await until('the part of the song and the title as before', async () => /Middle/.test(await p.innerText('#film .info')) && await p.locator('#film > header').isVisible())
   await dock.getByRole('button', { name: 'Loop: repeat this 8' }).click()
   await until('repeating, on the row above the title', async () => /⟲ 2nd 8/.test(await chip.innerText()) && await p.locator('#film .info .loop-chip').count() === 1 && await dock.locator('.stretch').isVisible())
-  // Upright, the counts are in the bottom left, under the picture where there's room.
+  // The counts in the picture's bottom left.
   await until('the counts in the bottom left', async () => {
     const b = await box.boundingBox(), s = await screen.boundingBox()
-    return await box.isVisible() && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y > s.y + s.height / 2
+    const bottom = await p.evaluate(() => { const v = document.querySelector('#film video'), r = v.getBoundingClientRect(); return r.top + Math.min(r.height, r.width * v.videoHeight / v.videoWidth) })
+    return await box.isVisible() && b.x >= s.x && b.x + b.width / 2 < s.x + s.width / 2 && b.y + b.height / 2 > bottom - 80
   })
   await shot(p, 'dance-film-full-screen')
   await p.setViewportSize({ width: 860, height: 400 })
