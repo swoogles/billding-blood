@@ -176,6 +176,8 @@ const keeper = http.createServer((q, r) => {
   else {
     const { type, bytes } = held.get(key)
     r.setHeader('content-type', type)
+    // As S3 does: a link's response-content-disposition is the header the file comes with (a download, as its name).
+    if (given.has('response-content-disposition')) r.setHeader('content-disposition', given.get('response-content-disposition'))
     if (q.method === 'HEAD') { r.setHeader('accept-ranges', 'bytes'); return say(200) }
     const written = (chunk, done) => err => {
       if (err) return

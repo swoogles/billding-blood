@@ -153,6 +153,12 @@ run(async person => {
   check('and so does the member who made the invitation', (await member.request.get(`${ORIGIN}${watch}`, { maxRedirects: 0 })).status() === 404)
   await cy.close()
 
+  // Save downloads the original, as its name, from a link of its own; it's the only thing the page does with the bytes.
+  const downloading = bo.waitForEvent('download', { timeout: LONG * 2 })
+  await bo.locator('#save').click()
+  const saved = await downloading
+  check('Save downloads the original under its name, and the page stays put', saved.suggestedFilename() === 'bars.webm' && bo.url().endsWith(watch), saved.suggestedFilename())
+
   await bo.locator('#watch').click()
   await until('watching: the shared player, from their own link, playing', async () => (await state(bo)).src.startsWith('http') && !(await state(bo)).paused, LONG * 2)
   const s0 = await state(bo)
