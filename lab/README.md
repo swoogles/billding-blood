@@ -68,13 +68,33 @@ build-01 is an OpenCode box: OpenCode's server runs there all the time, and the 
 Providers are connected to it once, with `/connect` in any of them, so their keys live on build-01 and `/models` switches
 between them everywhere.
 
-- `tools/opencode-box.sh` makes a Linux machine one, run on it over SSH (`ssh build-01 bash -s < tools/opencode-box.sh`, or
-  **Set up OpenCode** on Lab's page). It installs OpenCode, makes a password of its own (`~/.config/opencode-box/env`, never
-  printed, since Lab keeps what a command prints), runs `opencode serve` on 127.0.0.1:4096 as a systemd user service that
-  starts with the machine, and puts it on the tailnet over HTTPS with `tailscale serve`. Once, on the box:
-  `sudo tailscale set --operator=$USER`, and HTTPS certificates on in Tailscale's admin console. `bash -s upgrade` upgrades it.
-- `tools/opencode-remote.command build-01` opens OpenCode on it from the Mac. The first time, it reads the password and
-  address over SSH into the login Keychain and `~/.config/opencode-remote/`; `--forget` forgets them.
-- The starter runner file has **Set up OpenCode**, **Upgrade OpenCode**, and a check that its server is running.
+`tools/opencode-box.sh` makes a fresh Ubuntu Server one, as t3os does for T3 Code but with OpenCode as the way in. The first
+time, from the Mac (it asks for the sudo password once, and for a Tailscale login if it isn't on yet):
 
-Fence build-01 off in Tailscale first (Lab's step): an agent there can read what's on build-01, including the providers' keys.
+```sh
+scp tools/opencode-box.sh build-01: && ssh -t build-01 bash opencode-box.sh
+```
+
+After that it's the `opencode-box` command on the box, safe to run again: `opencode-box` puts everything right, `opencode-box
+upgrade` upgrades OpenCode and restarts its server, `opencode-box info` says how the box is. Lab's **Set up OpenCode**, **Upgrade
+OpenCode** and **How the box is** run these. What it does, from t3os, and where it differs:
+
+- sudo without a password, so agents install what they need (`OPENCODE_BOX_KEEP_SUDO_PASSWORD=1` to skip).
+- Dev tools from Ubuntu (Git, ripgrep, fd, jq, tmux, build tools, Python, Go, Rust, Node, SQLite, ffmpeg, ImageMagick, Xvfb), the
+  GitHub CLI and Google Chrome from their own sources, uv and Bun. No snapd.
+- Never sleeps, restarts after a kernel panic, CPUs on the performance governor, high file and file-watcher limits, browser
+  sandboxes allowed, the network mended by itself, security fixes and those sources updated daily.
+- SSH with keys only, once this user has one. A firewall: the tailnet reaches every port; the local network only SSH (t3os lets it
+  reach every port); the internet only SSH and Tailscale.
+- Tailscale, with this user as its operator, so `tailscale serve` needs no sudo.
+- OpenCode's server under systemd on localhost, with a password of its own that's never printed (Lab keeps what a command prints),
+  on the tailnet over HTTPS through `tailscale serve`. HTTPS certificates must be on in Tailscale's admin console.
+- Agents are allowed everything without asking (`~/.config/opencode/opencode.jsonc`), and told how the box works
+  (`~/.config/opencode/AGENTS.md`); it leaves either alone once it isn't marked as its own. OpenCode upgrades daily.
+- Not from t3os: T3 Code, Claude Code and Codex, and the watchable agent screens. OpenCode is the one way in.
+
+`tools/opencode-remote.command build-01` opens OpenCode on it from the Mac. The first time, it reads the password and address
+over SSH into the login Keychain and `~/.config/opencode-remote/`; `--forget` forgets them.
+
+Fence build-01 off in Tailscale before connecting providers (Lab's step): an agent there can do anything on build-01, including
+reading the providers' keys.
