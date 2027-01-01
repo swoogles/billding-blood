@@ -57,7 +57,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V07 | DONE | V06 | worker | vault-ui,vault-tests | plan-vault-video-V07 | Share to specific people, confirm with warning, revoke from Shared links; hidden unless window.vaultRecipients. V passed both browsers. V12 enables. |
 | V08 | DONE | V06,V04 | worker | grants,server-tests | plan-vault-video-V08 | /media descriptors for members and recipients; links ≤300 s and grant-capped; version only after multipart. S 150 checks. |
 | V09 | DONE | V01,V04 | worker | local-store | plan-vault-video-V09 | web/local-media.js; local_media passed Chromium and WebKit. V10 must lock per scope, measure write cost, avoid partial user files. |
-| V10 | CLAIMED | V09,V08 | worker | transfer | plan-vault-video-V10 | Haiku on 47c5a6e; web/media-transfer.js over V08 links into V09 sinks; T |
+| V10 | DONE | V09,V08 | worker | transfer | plan-vault-video-V10 | web/media-transfer.js; slice files in the V09 sink (256 MB: 8.5 s → 0.7 s); T both browsers. Join needs ~2× size free; V15 decides. |
 | V11 | DONE | V09,V02 | worker | player,dance-tests | plan-vault-video-V11 | film.local, localError, keepOnStop in web/film.js; D plus film_local in both browsers. V12 wires Vault. |
 | V12 | OPEN | V08,V11,V07 | worker | vault-ui,vault-tests | - | Recipient player and stream renewal |
 | V13 | OPEN | V10,V12 | worker | vault-ui,vault-tests | - | Save, reconnect and remove |
@@ -431,3 +431,19 @@ locked path. Hidden unless `window.vaultRecipients === true` (one shared build; 
 V12 turns it on. Lead fix: the test's sheet reader waited out its timeout on a closed dialog, which
 was the "slow revoke"; now none over 1 s. 18 client Blood tests; vault/preview and vault/recipients
 all good in Chromium and WebKit; ship check 815 Blood. Warning unstyled until V12.
+
+2027-01-01 · V10 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V10, Haiku, Opus review.
+Worker a483f75: `web/media-transfer.js` `transfer(d, target, renew, progress)` → `{result,pause,cancel}`,
+one Web Lock per account+item+version (second tab `busy`). Each 8 MiB range must be 206 with the exact
+Content-Range and total, and the version unchanged on renewal; 200, 416, a changed total or version →
+`changed`, discarded. Renews 15 s before `seconds` runs out and once on 403; describe() 401/403/404/410
+→ `denied`, nothing kept. Resume after reload or expiry asks only for missing slices (bucket counters).
+Offsets above 4 GiB use plain Number arithmetic, tested on a simulated object. V09 sink now writes one
+OPFS file per slice and joins them at finish: 256 MB in Chromium went from 8.5 s to 0.7 s writing, plus
+0.8 s to join. Costs: peak staging about 2× size (`prepare` asks for 2·size−done), so 20 GB needs
+~40 GB free, for V15/V16 to decide. A picked file is written in one stream committed only when whole:
+no resume or progress, and no trusted reference, so V13 treats it as a browser-managed save and never
+calls `prepare(handle)` for partial bytes. WebKit has no OPFS here, so only its unsupported path and
+the arithmetic run. Tests use `/s/{token}/file` as describe(); V13 wires V08's `use=save`. V09-era
+single-file partials restart from zero. Lead reran media_transfer and local_media in both browsers;
+ship check 822 Blood, 105 suites.
