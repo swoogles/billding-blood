@@ -3,13 +3,61 @@
 // until they stop and that guessing at gets nowhere, and the trash, which stops links and, after 30 days, empties itself.
 // The page itself is apps/vault/tests/preview.cjs; the verifying itself is server/passkey_tests.blood.
 const crypto = require('crypto')
-const { run, sql, check, held, down, up, serverErrors, serverLog, PORT } = require('./harness.cjs')
+const { execFile, execFileSync, spawn } = require('child_process')
+const { mkdtempSync, rmSync } = require('fs')
+const { homedir } = require('os')
+const { join } = require('path')
+const { promisify, isDeepStrictEqual } = require('util')
+const { url } = require('./copies.cjs')
+const { run, sql, check, until, held, down, up, serverErrors, serverLog, DB, PORT } = require('./harness.cjs')
 
 const RP = 'vault.localhost', ORIGIN = `http://${RP}:${PORT}`
 const sha = b => crypto.createHash('sha256').update(b).digest()
 const b64 = b => Buffer.from(b).toString('base64url')
 const hash = token => sha(token).toString('hex')
 const ITEM = '00000000-0000-4000-8000-000000000001'
+const SECOND = '00000000-0000-4000-8000-000000000002'
+const PHOTO = '00000000-0000-4000-8000-000000000003'
+const MEMBER = 'fam@example.com', FIRST_RECIPIENT = 'first@example.com', SECOND_RECIPIENT = 'second@example.com'
+const FIRST_ALIAS = ` ${FIRST_RECIPIENT.toUpperCase()} `
+
+// Call the same server helpers without adding routes to the app.
+const fixture = mkdtempSync(join(__dirname, '../out/vault-grants-'))
+process.on('exit', () => rmSync(fixture, { recursive: true, force: true }))
+const driver = join(fixture, 'grants')
+execFileSync(process.env.BLOOD || join(homedir(), '.blood/bin/blood'), ['build', 'billding.grant_fixture.main', '--dev', '-o', driver], { stdio: 'inherit' })
+const grantEnv = { ...process.env, DATABASE_URL: url(DB) }
+const grant = (...args) => JSON.parse(execFileSync(driver, args, { env: grantEnv, encoding: 'utf8', timeout: 5000 }))
+const make = (item, recipient) => grant('make', item, recipient, MEMBER)
+const receive = (invite, account) => grant('receive', invite.id, account)
+const grantId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+async function raceGrants() {
+  const lock = spawn('psql', ['-Xq', '-v', 'ON_ERROR_STOP=1', DB], { stdio: ['pipe', 'ignore', 'inherit'] })
+  lock.stdin.on('error', () => {}) // If psql exits early the lock wait below reports it.
+  lock.stdin.write(`BEGIN;\nSELECT id FROM vault.items WHERE id = '${SECOND}' FOR UPDATE /* grant race */;\n`)
+  try {
+    await until('fixture locks the second video', () => sql(`
+      SELECT count(*) FROM pg_stat_activity
+      WHERE datname = current_database() AND state = 'idle in transaction' AND query LIKE '%/* grant race */%'`) === '1')
+    const racing = Promise.all([FIRST_RECIPIENT, FIRST_ALIAS].map(async email => {
+      const { stdout } = await promisify(execFile)(driver, ['make', SECOND, email, MEMBER], { env: grantEnv, timeout: 10000 })
+      return JSON.parse(stdout)
+    }))
+    racing.catch(() => {}) // The callers may fail before they reach the barrier.
+    await until('both duplicate creates wait for the video row', () => sql(`
+      SELECT count(*) FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+        AND query LIKE '%FROM vault.items%FOR UPDATE%'`) === '2')
+    lock.stdin.end('COMMIT;\n')
+    const [first, duplicate] = await racing
+    check('concurrent creates return the same invitation', grantId.test(first?.id) && isDeepStrictEqual(first, duplicate))
+    check('one row was created by the race', sql(`SELECT count(*) FROM vault.video_grants WHERE item_id = '${SECOND}'`) === '1')
+    return first
+  } finally {
+    if (!lock.stdin.writableEnded) lock.stdin.end('ROLLBACK;\n')
+  }
+}
 
 // A phone with one passkey for this site.
 function phone() {
@@ -88,6 +136,39 @@ run(async person => {
   // A link shows one item to anyone who has it: a page with the item and a download, and nothing else.
   held.set(`local/vault/originals/${ITEM}`, { type: 'video/webm', bytes: Buffer.from('the film') })
   sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by) VALUES ('${ITEM}', 'video', 'video/webm', 8, 'bars "1".webm', 'fam@example.com')`)
+  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, width, height, seconds) VALUES
+    ('${SECOND}', 'video', 'video/mp4', 17, 'second.mp4', '${MEMBER}', 640, 480, 4.5),
+    ('${PHOTO}', 'photo', 'image/jpeg', 1, 'still.jpg', '${MEMBER}', NULL, NULL, NULL)`)
+  check('grants require a live video and a valid recipient',
+    make(PHOTO, FIRST_RECIPIENT) === 404 && make(crypto.randomUUID(), FIRST_RECIPIENT) === 404 && make(ITEM, 'invalid') === 400)
+  const a = make(ITEM, FIRST_ALIAS)
+  check('a grant names the canonical recipient and expires in seven days',
+    grantId.test(a.id) && a.item === ITEM && a.recipient === FIRST_RECIPIENT && a.name === 'bars "1".webm' &&
+    Math.abs(Date.parse(a.until) - Date.now() - 7 * 864e5) < 60e3 &&
+    sql(`SELECT made_by FROM vault.video_grants WHERE id = '${a.id}'`) === MEMBER)
+  const earlier = sql(`UPDATE vault.video_grants SET expires_at = now() + interval '1 day' WHERE id = '${a.id}'
+    RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`)
+  check('a duplicate keeps the original ID, recipient and expiry', isDeepStrictEqual({ ...a, until: earlier }, make(ITEM, FIRST_RECIPIENT)))
+  const b = make(ITEM, SECOND_RECIPIENT)
+  const otherVideo = await raceGrants()
+  check('management lists grants soonest expiry first', grant('list')[0]?.id === a.id)
+  check('the named recipient sees metadata for just the invitation video', isDeepStrictEqual(receive(otherVideo, FIRST_RECIPIENT), {
+    item: SECOND, name: 'second.mp4', mime: 'video/mp4', bytes: 17, width: 640, height: 480, duration: 4.5,
+    multipart_complete: false, until: otherVideo.until,
+  }))
+  check('the other recipient, the member, and an outsider cannot use the first grant',
+    [SECOND_RECIPIENT, MEMBER, 'outsider@example.com'].every(account => receive(a, account) === null))
+  sql(`UPDATE vault.video_grants SET expires_at = now() - interval '1 second' WHERE id = '${a.id}'`)
+  check('only the first grant expires', receive(a, FIRST_RECIPIENT) === null &&
+    receive(b, SECOND_RECIPIENT)?.item === ITEM && receive(otherVideo, FIRST_RECIPIENT)?.item === SECOND)
+  check('the active list leaves out the expired grant', isDeepStrictEqual(grant('list').map(g => g.id).sort(), [b.id, otherVideo.id].sort()))
+  const reissued = make(ITEM, FIRST_RECIPIENT)
+  check('reissue retires the expired grant and gives it a new ID', reissued.id !== a.id && receive(reissued, FIRST_RECIPIENT)?.item === ITEM &&
+    sql(`SELECT revoked_at IS NOT NULL FROM vault.video_grants WHERE id = '${a.id}'`) === 't')
+  check('revoking one grant leaves the other intact', grant('revoke', b.id) === 204 && grant('revoke', b.id) === 404 &&
+    receive(b, SECOND_RECIPIENT) === null && receive(reissued, FIRST_RECIPIENT)?.item === ITEM)
+  const newB = make(ITEM, SECOND_RECIPIENT)
+  check('one recipient can get a new grant after revoking', newB.id !== b.id && receive(newB, SECOND_RECIPIENT)?.item === ITEM)
   const share = async () => {
     const made = await api(member, 'POST', `/api/vault/items/${ITEM}/links`)
     return { ...made.body, token: new URL(made.body.link).pathname.split('/')[2] }
@@ -122,10 +203,17 @@ run(async person => {
     sql(`SELECT deleted_by FROM vault.items WHERE id = '${ITEM}'`) === 'fam@example.com')
   check('whose link stops', (await anyone(`/s/${gone}`)).status === 404 && (await anyone(`/s/${gone}/file`)).status === 404 &&
     sql(`SELECT revoked_at IS NOT NULL FROM vault.links WHERE token_hash = '${hash(gone)}'`) === 't')
+  check('trash revokes all grants for just that video', receive(reissued, FIRST_RECIPIENT) === null && receive(newB, SECOND_RECIPIENT) === null &&
+    receive(otherVideo, FIRST_RECIPIENT)?.item === SECOND && make(ITEM, FIRST_RECIPIENT) === 404 &&
+    sql(`SELECT count(*) FROM vault.video_grants WHERE item_id = '${ITEM}' AND revoked_at IS NULL`) === '0')
   check('nor can it be deleted twice, or shared', (await api(member, 'DELETE', `/api/vault/items/${ITEM}`)).status === 404 &&
     (await api(member, 'POST', `/api/vault/items/${ITEM}/links`)).status === 404)
   check('restored', (await api(member, 'POST', `/api/vault/items/${ITEM}/restore`)).status === 204)
   check('its old link still stopped', (await anyone(`/s/${gone}`)).status === 404)
+  check('restoring does not revive any grants', receive(reissued, FIRST_RECIPIENT) === null && receive(newB, SECOND_RECIPIENT) === null &&
+    isDeepStrictEqual(grant('list').map(g => g.id), [otherVideo.id]))
+  const restored = make(ITEM, FIRST_RECIPIENT)
+  check('a restored video can be shared again with a new invitation', restored.id !== reissued.id && receive(restored, FIRST_RECIPIENT)?.item === ITEM)
   check('only what is in the trash can be restored', (await api(member, 'POST', `/api/vault/items/${ITEM}/restore`)).status === 404)
   check('no token or link is logged', ![token, later, gone].some(t => serverLog().includes(t)))
 
@@ -136,6 +224,8 @@ run(async person => {
   check('from that address only', (await anyone(`/s/${b64(crypto.randomBytes(32))}`, '203.0.113.8')).status === 404)
 
   // After 30 days in the trash it goes for good, row and files, when the vault is next opened; a clip cut from it stays.
+  check('trash the restored video again before purging it', (await api(member, 'DELETE', `/api/vault/items/${ITEM}`)).status === 204)
+  sql(`UPDATE vault.items SET deleted_at = now() - interval '31 days' WHERE id = '${ITEM}'`)
   const [old, recent, clip] = [7, 8, 9].map(k => `00000000-0000-4000-8000-00000000000${k}`)
   for (const i of [old, recent]) {
     held.set(`local/vault/originals/${i}`, { type: 'video/mp4', bytes: Buffer.from('x') })
@@ -153,6 +243,10 @@ run(async person => {
   const trash = (await api(member, 'GET', '/api/vault/trash')).body.items.map(i => i.name)
   check('after 30 days it goes for good, row and files', sql(`SELECT count(*) FROM vault.items WHERE id = '${old}'`) === '0' &&
     !held.has(`local/vault/originals/${old}`) && !held.has(`local/vault/thumbs/${old}.jpg`) && !trash.includes('old.mp4'), trash)
+  check('purge deletes all grants for the deleted video',
+    sql(`SELECT count(*) FROM vault.items WHERE id = '${ITEM}'`) === '0' &&
+    sql(`SELECT count(*) FROM vault.video_grants WHERE item_id = '${ITEM}'`) === '0' &&
+    receive(otherVideo, FIRST_RECIPIENT)?.item === SECOND)
   check('but not before', trash.includes('recent.mp4') && held.has(`local/vault/originals/${recent}`))
   check('and a clip cut from it stays', sql(`SELECT count(*) FROM vault.items WHERE id = '${clip}' AND deleted_at IS NULL`) === '1')
 

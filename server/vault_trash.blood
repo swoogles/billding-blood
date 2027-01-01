@@ -26,18 +26,20 @@ priv struct Trashed { id: str, kind: str, name: str, deleted_by: str, until: str
 @derive(std.Json)
 priv struct VaultTrash { items: Vec<Trashed> }
 
-/// Puts item `id` in the trash, and stops every link to it.
+/// Puts item `id` in the trash, and stops every link and grant to it.
 fn vault_trash_put(id: str, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     if !is_uuid(id) { fail no_such("item") }
-    let put = Db.query("vault-trash-put", "UPDATE vault.items SET deleted_at = now(), deleted_by = $$2 WHERE id = $$1 AND deleted_at IS NULL RETURNING id", [t(id), t(who)])?
-    if put.rows.is_empty() { fail no_such("item") }
-    // Links already show nothing while it's in the trash: stopped, they show nothing after it's restored either.
-    Db.query("vault-trash-links", "UPDATE vault.links SET revoked_at = now() WHERE item_id = $$1 AND revoked_at IS NULL", [t(id)])?
+    all_or_nothing("vault-trash-put", || {
+        let put = Db.query("vault-trash-put", "UPDATE vault.items SET deleted_at = now(), deleted_by = $$2 WHERE id = $$1 AND deleted_at IS NULL RETURNING id", [t(id), t(who)])?
+        if put.rows.is_empty() { fail no_such("item") }
+        Db.query("vault-trash-links", "UPDATE vault.links SET revoked_at = now() WHERE item_id = $$1 AND revoked_at IS NULL", [t(id)])?
+        Db.query("vault-trash-grants", "UPDATE vault.video_grants SET revoked_at = now() WHERE item_id = $$1 AND revoked_at IS NULL", [t(id)])?
+    })?
     log("info", "vault-trash", "deleted $id", who)
     http.Response.status(204)
 }
 
-/// Takes item `id` out of the trash, back where it was. Its old links stay stopped.
+/// Takes item `id` out of the trash, back where it was. Its old links and grants stay stopped.
 fn vault_restore(id: str, who: str) -> http.Response needs { Db, std.sys.Stdio } fails { DbFailed, Refusal } {
     if !is_uuid(id) { fail no_such("item") }
     let back = Db.query("vault-restore", "UPDATE vault.items SET deleted_at = NULL, deleted_by = NULL WHERE id = $$1 AND deleted_at IS NOT NULL RETURNING id", [t(id)])?

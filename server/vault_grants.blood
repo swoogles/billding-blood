@@ -1,0 +1,91 @@
+/// Invitations to one video for one verified account.
+namespace billding
+
+@derive(std.Json)
+pub struct Grant {
+    pub id: str, pub item: str, pub name: str, pub recipient: str, pub until: str,
+}
+
+/// Only the metadata needed to show the authorized video.
+@derive(std.Json)
+pub struct GrantedVideo {
+    pub item: str, pub name: str, pub mime: str, pub bytes: u64,
+    pub width: Option<u64>, pub height: Option<u64>, pub duration: Option<f64>,
+    pub multipart_complete: bool, pub until: str,
+}
+
+priv fn read_grant(row: Vec<Option<Vec<u8>>>) -> Grant {
+    Grant { id: text_at(row, 0), item: text_at(row, 1), name: text_at(row, 2), recipient: text_at(row, 3), until: text_at(row, 4) }
+}
+
+/// Invite a recipient for seven days. A duplicate keeps the same invitation and expiry.
+pub fn make_grant(item: str, recipient: str, who: str) -> Grant needs { Db, std.sys.Random, std.sys.Stdio } fails { DbFailed, Refusal } {
+    let email = canonical_email(recipient)
+    if !looks_like_email(email) { fail asks("Enter a valid email address.") }
+    if !is_uuid(item) { fail no_such("item") }
+    all_or_nothing("vault-grant-make", || {
+        // Trash updates this same row before revoking grants. A grant either exists before trash, or sees no live video.
+        let .Some(name) = first_of(Db.query("vault-grant-lock", """
+            SELECT name FROM vault.items WHERE id = $$1 AND kind = 'video' AND deleted_at IS NULL FOR UPDATE
+            """, [t(item)])?) else { fail no_such("item") }
+        Db.query("vault-grant-retire", """
+            UPDATE vault.video_grants SET revoked_at = statement_timestamp()
+            WHERE item_id = $$1 AND recipient = $$2 AND revoked_at IS NULL AND expires_at <= statement_timestamp()
+            """, [t(item), t(email)])?
+        let existing = Db.query("vault-grant-existing", """
+            SELECT id, item_id, $$3::text, recipient, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            FROM vault.video_grants WHERE item_id = $$1 AND recipient = $$2 AND revoked_at IS NULL
+            """, [t(item), t(email), t(name)])?
+        if !existing.rows.is_empty() { return read_grant(existing.rows[0]) }
+        let made = Db.query("vault-grant-insert", """
+            INSERT INTO vault.video_grants (id, item_id, recipient, made_by, made_at, expires_at)
+            VALUES ($$1, $$2, $$3, $$4, statement_timestamp(), statement_timestamp() + interval '7 days')
+            RETURNING id, item_id, $$5::text, recipient, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            """, [t(fresh_id("vault-grant")?), t(item), t(email), t(canonical_email(who)), t(name)])?
+        read_grant(made.rows[0])
+    })?
+}
+
+/// Every invitation still working, soonest expiry first.
+pub fn active_grants() -> Vec<Grant> needs { Db } fails { DbFailed } {
+    let found = Db.query("vault-grants", """
+        SELECT g.id, i.id, i.name, g.recipient, to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        FROM vault.video_grants g JOIN vault.items i ON i.id = g.item_id
+        WHERE g.revoked_at IS NULL AND g.expires_at > now() AND i.deleted_at IS NULL AND i.kind = 'video'
+        ORDER BY g.expires_at, g.id
+        """, [])?
+    found.rows.map { row => read_grant(row) }
+}
+
+/// Stops just this invitation.
+pub fn revoke_grant(id: str) needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("grant") }
+    let stopped = Db.query("vault-grant-revoke", """
+        UPDATE vault.video_grants g SET revoked_at = now() FROM vault.items i
+        WHERE g.id = $$1 AND g.revoked_at IS NULL AND g.expires_at > now()
+          AND i.id = g.item_id AND i.deleted_at IS NULL AND i.kind = 'video'
+        RETURNING g.id
+        """, [t(id)])?
+    if stopped.rows.is_empty() { fail no_such("grant") }
+}
+
+/// `who` must come from verified identity. Knowing the ID alone gives no access.
+pub fn received_video(id: str, who: str) -> Option<GrantedVideo> needs { Db } fails { DbFailed } {
+    if !is_uuid(id) { return .None }
+    let found = Db.query("vault-received-video", """
+        SELECT i.id, i.name, i.mime, i.bytes, i.width, i.height, i.seconds, i.multipart_complete::int,
+               to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+        FROM vault.video_grants g JOIN vault.items i ON i.id = g.item_id
+        WHERE g.id = $$1 AND g.recipient = $$2 AND g.revoked_at IS NULL AND g.expires_at > now()
+          AND i.deleted_at IS NULL AND i.kind = 'video'
+        """, [t(id), t(canonical_email(who))])?
+    if found.rows.is_empty() { return .None }
+    let row = found.rows[0]
+    .Some(GrantedVideo {
+        item: text_at(row, 0), name: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
+        width: (try std.num.parse_u64(text_at(row, 4))).ok(),
+        height: (try std.num.parse_u64(text_at(row, 5))).ok(),
+        duration: (try std.num.parse_f64(text_at(row, 6))).ok(),
+        multipart_complete: number_at(row, 7) == 1, until: text_at(row, 8),
+    })
+}

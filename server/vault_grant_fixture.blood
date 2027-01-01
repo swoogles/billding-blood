@@ -1,0 +1,36 @@
+/// Test-only command for e2e/vault_server.cjs to call the grant helpers before they have routes.
+namespace billding.grant_fixture
+
+priv fn reply_to(args: Vec<str>) -> str needs { billding.Db, std.sys.Random, std.sys.Stdio } fails { billding.DbFailed, billding.Refusal } {
+    match args[0] {
+        "make" => std.json.encode(billding.make_grant(args[1], args[2], args[3])?),
+        "list" => std.json.encode(billding.active_grants()?),
+        "revoke" => { billding.revoke_grant(args[1])?; "204" },
+        "receive" => if billding.received_video(args[1], args[2])? is .Some(video) { std.json.encode(video) } else { "null" },
+        _ => "null",
+    }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemFs, std.sys.Net.Live, std.sys.Dns.Live,
+        std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.TlsRoots.Live, tls.Unaudited, crypto.Unaudited
+    } {
+        let url = std.sys.Env.var("DATABASE_URL") ?? ""
+        if !url.contains("@127.0.0.1:") || !url.contains("_e2e_") { return 2 }
+        let db = pg.Config.from_url(url) catch {
+            _ => { std.sys.Stdio.eprintln("Expected a disposable DATABASE_URL."); return 2 }
+        }
+        let conns = billding.Conns.to(db)
+        defer billding.Conns.close(move conns)
+        provide { billding.Db.One(conns) } {
+            let args = std.os.args()
+            let reply = reply_to(args) catch {
+                billding.Refusal { status, .. } => "$status",
+                billding.DbFailed {} => return 1,
+            }
+            std.sys.Stdio.write_out(reply) catch { std.sys.IoError { .. } => return 1 }
+        }
+        0
+    }
+}
