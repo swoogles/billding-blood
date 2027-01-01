@@ -7,6 +7,7 @@ import { counter, keptCounts, keepCounts, ordinal, STYLES, PLACES, CORNERS, WIDE
 // The shortest part worth repeating, how far a nudge moves an end (and a fine one), and how much is repeated when only
 // its start is known.
 const SHORTEST = .5, NUDGE = .5, FINE = .1, USUAL = 8
+// The speeds the button on the bar goes round.
 const SPEEDS = [[1, '1×'], [.75, '¾×'], [.5, '½×']]
 const WHY = { 0: "No connection, and this video isn't on this device yet.", 401: 'Sign in to watch this.', 404: "That video isn't there any more.", 423: 'Unlock to watch this.' }
 // A streamed link is replaced this long before it runs out, and one that fails is asked for again this often before giving up.
@@ -116,9 +117,6 @@ async function linkTo(path, stop) {
 // milliseconds.
 const NOTICE = 96, NOTICE_FOR = 5000
 
-// How tall a band under the picture must be, in pixels, for the loop's panel.
-const BAND = 200
-
 // How far two quick taps on a side of the picture hop, in seconds, and how quick they must be, in milliseconds.
 const HOP = 5, TAPS = 300
 
@@ -147,17 +145,27 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const stretch = make('span', { className: 'stretch' })
     const barFrom = make('button', { type: 'button', className: 'end', label: 'Drag the loop start' })
     const barTo = make('button', { type: 'button', className: 'end', label: 'Drag the loop end' })
-    const controls = make('div', { className: 'controls' }, playing, looping, make('div', { className: 'along' }, seek, stretch, barFrom, barTo), shown, full)
+    // How fast it plays: each tap the next of SPEEDS, gold when slower than it was filmed.
+    const speed = button('1×', () => {
+      const i = (SPEEDS.findIndex(([rate]) => rate === video.playbackRate) + 1) % SPEEDS.length
+      video.playbackRate = SPEEDS[i][0]
+      drawSpeed()
+    }, { className: 'speed' })
+    const drawSpeed = () => {
+      const [rate, text] = SPEEDS.find(([rate]) => rate === video.playbackRate) ?? SPEEDS[0]
+      speed.textContent = text
+      speed.setAttribute('aria-label', `Speed ${text}`)
+      speed.classList.toggle('slow', rate < 1)
+    }
+    drawSpeed()
+    const controls = make('div', { className: 'controls' }, playing, looping, speed, make('div', { className: 'along' }, seek, stretch, barFrom, barTo), shown, full)
     // Over the bottom of the picture: the part, what can be done with it, and clearing it.
     const chip = make('div', { className: 'loop-chip', hidden: true })
-    // Where the speeds go in full screen when there's a band under the picture with room for them.
-    const band = make('div', { className: 'band', role: 'group', label: 'Speed', hidden: true })
-    const screen = make('div', { className: 'screen' }, video, atTop, chip, band, controls)
+    const screen = make('div', { className: 'screen' }, video, atTop, chip, controls)
     const note = make('p', { className: 'about', role: 'status', textContent: 'Opening…' })
-    const speeds = make('div', { className: 'speeds', role: 'group', label: 'Speed' })
     const panel = make('dialog', { id: 'film' },
       make('header', {}, make('div', {}, make('h2', { id: 'film-title', textContent: film.title }), ...(film.about ? [make('p', { className: 'about-line', textContent: film.about })] : [])), button('Close', () => panel.close())),
-      screen, note, make('footer', { hidden: true }, speeds, ...(film.link ? [button('Share this part', pass)] : []),
+      screen, note, make('footer', { hidden: true }, ...(film.link ? [button('Share this part', pass)] : []),
         ...(film.tools ?? []).map(t => button(t.label, () => tool?.(t.key)))))
     panel.setAttribute('aria-labelledby', 'film-title')
     if (film.before || film.after) {
@@ -273,11 +281,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       const w = film.within, inWhole = w && w.offset + a >= 0 ? ` (${w.name.toLowerCase()} ${clock(w.offset + a)}${b === undefined ? '' : `–${clock(w.offset + b)}`})` : ''
       share(to.pathname + to.search, `${film.title} · ${b === undefined ? `from ${clock(a)}` : `${clock(a)}–${clock(b)}`}${inWhole}`)
     }
-    for (const [rate, text] of SPEEDS) {
-      const b = button(text, () => { video.playbackRate = rate; for (const o of speeds.children) o.setAttribute('aria-pressed', o === b) }, { label: `${text} speed` })
-      b.setAttribute('aria-pressed', rate === 1)
-      speeds.append(b)
-    }
+    const footer = panel.querySelector('footer')
 
     const whole = film.within ? within(film.within, video, (t, go) => { jump(t); if (go) play() }) : null
     if (whole) note.after(whole.el)
@@ -288,7 +292,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     let corner = 'tr'
     if (counts && !film.admin) {
       counts.set('bounce', 'eight')
-      if (beats.movable) speeds.after(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, button('Counts off?', () => recount(true))))
+      if (beats.movable) footer.prepend(make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, button('Counts off?', () => recount(true))))
       queueMicrotask(fit)
     } else if (counts) {
       const kept = keptCounts()
@@ -313,7 +317,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       }
       style.onchange = place.onchange = at.onchange = shown
       const pick = make('div', { className: 'counts-pick', role: 'group', label: 'Counts' }, style, place, at)
-      speeds.after(pick)
+      footer.prepend(pick)
       if (beats.movable) pick.append(button('Counts off?', () => recount(true)))
       queueMicrotask(shown)
     }
@@ -449,20 +453,10 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       }
       const box = screen.querySelector('.counts')
       const left = corner[1] === 'l', low = corner[0] === 'b'
-      // A phone held upright has a band under a wide picture: the part, its buttons and the speeds go there.
-      // By the controls' own height: the few seconds they stand above the browser's notice don't change the layout.
-      const banded = full && H - y - h - controls.offsetHeight >= BAND
-      if (banded !== !band.hidden) {
-        band.hidden = !banded
-        screen.classList.toggle('banded', banded)
-        if (banded) band.append(...toBand)
-        else toBand.forEach((el, i) => spots[i].after(el))
-      }
-      if (banded) Object.assign(band.style, { top: `${y + h + 12}px`, bottom: `${CONTROLS + 8}px` })
       chip.style.bottom = `${(full ? CONTROLS : controls.offsetHeight) + 8}px`
       const put = (el, onLeft, under) => {
         const tall = el.offsetHeight
-        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (banded ? y + h - tall - 8 : H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
+        const top = !under ? (y >= tall + 16 ? y - tall - 8 : y + 8) : (H - y - h >= tall + 16 ? y + h + 8 : y + h - tall - 8 - CONTROLS)
         Object.assign(el.style, { top: `${top}px`, bottom: 'auto', left: onLeft ? `${x + 8}px` : 'auto', right: onLeft ? 'auto' : `${W - x - w + 8}px` })
         return top
       }
@@ -485,7 +479,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
         box.style.width = `${room}px`
         const tall = box.offsetHeight, below = H - y - h - CONTROLS
         if (!low) top = y >= tall + 4 ? y - tall - 2 : y
-        else top = !banded && below >= tall + 4 ? y + h + 2 : Math.min(y + h, H - CONTROLS) - tall
+        else top = below >= tall + 4 ? y + h + 2 : Math.min(y + h, H - CONTROLS) - tall
         Object.assign(box.style, { left: '8px', top: `${top}px`, right: 'auto', bottom: 'auto' })
         // The part and its hops, in full screen: above the counts where there's room, else just under them.
         if (full && !low) {
@@ -517,9 +511,6 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     video.addEventListener('loadedmetadata', fit)
     // Room for what the app shows in step with the video, such as where everyone is.
     ;(whole?.el ?? note).after(make('div', { className: 'beside' }))
-    // What moves to the band in full screen, and where each goes back to.
-    const toBand = [speeds]
-    const spots = toBand.map(el => { const spot = document.createComment(''); el.before(spot); return spot })
 
     // Checked at every frame, since `timeupdate` comes only a few times a second. It leaves a paused video wherever it's put.
     const round = () => { if (loop && !video.paused && video.currentTime >= loop[1]) jump(loop[0]) }

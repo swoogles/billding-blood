@@ -44,9 +44,12 @@ run(async person => {
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
   await open(p)
   await until('it opens and plays', () => film(p, 'v.currentTime > .3 && !v.paused'), LONG)
-  await inFilm(p, '½× speed')
+  // The speed on the player's bar goes round: ¾, ½, and back.
+  await inFilm(p, 'Speed 1×')
+  await inFilm(p, 'Speed ¾×')
   check('slowly', await film(p, 'v.playbackRate') === .5)
-  await inFilm(p, '1× speed')
+  check('nothing for it under the video', !(await p.locator('#film').getByRole('group', { name: 'Speed' }).count()))
+  await inFilm(p, 'Speed ½×')
   check('and back', await film(p, 'v.playbackRate') === 1)
 
   // A part, shared as a link, opens at that part for whoever it's sent to.

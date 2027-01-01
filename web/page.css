@@ -197,8 +197,6 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
 #film footer { justify-content: space-between }
 #film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
-#film .speeds { display: flex; gap: 4px }
-#film .speeds button { min-width: 48px; padding: 0 8px }
 #film .within { margin-top: 10px }
 #film .within p { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-variant-numeric: tabular-nums }
 #film .within p strong { flex: none }
@@ -233,7 +231,8 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .controls .along { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }
 #film .controls input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--purple); cursor: pointer }
 /* The loop, in full screen: ⟲ beside Play, gold on the bar with an end to drag either way, and its times over the bar. */
-#film .screen:not(.full) .band { display: none }
+#film .controls .speed { width: auto; min-width: 40px; height: 30px; min-height: 30px; padding: 0 8px; border: 1.5px solid rgba(255,255,255,.55); border-radius: 15px; font-size: 14px; font-weight: 700 }
+#film .controls .speed.slow { color: #ffb703; border-color: #ffb703 }
 #film .controls .loop-button { width: 36px; height: 36px; min-height: 36px; font-size: 20px; border-radius: 50% }
 #film .controls .loop-button.on { color: #000; background: #ffb703 }
 #film .controls .loop-button.marked { color: #ffb703; outline: 2px dashed #ffb703; outline-offset: -6px }
@@ -242,10 +241,6 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .loop-chip { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 14px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums }
 #film .loop-chip span { flex: 1 1 auto; min-width: 0 }
 #film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }
-/* A phone held upright, in full screen: the band under a wide picture has the part, its buttons and the speeds. */
-#film .band { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 14px; overflow: auto; color: #fff }
-#film .band button { color: #fff; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.55) }
-#film .band [aria-pressed=true] { color: #000; background: #fff }
 #film .controls output { flex: none; min-width: 0; font-size: 14px; color: #fff }
 /* In full screen the bar has a row of its own, the whole width, whatever buttons there are: they go on the row under it. */
 #film .screen.full .controls { flex-wrap: wrap; row-gap: 0 }
