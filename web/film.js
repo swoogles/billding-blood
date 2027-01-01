@@ -146,7 +146,12 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     const place = `film ${film.key} ${film.version}`
     const end = () => video.duration || Infinity
     const jump = t => { video.currentTime = Math.max(0, t) }
-    const play = () => video.play().catch(err => { if (err.name !== 'AbortError' && err.name !== 'NotAllowedError') console.error(JSON.stringify({ stage: 'film-play', key: film.key, detail: String(err) })) })
+    // Play at the end starts again from the start, or from the part's: not every browser does so by itself, and some
+    // stop just short of the end without saying it ended.
+    const play = () => {
+      if (video.ended || video.currentTime >= end() - .25) jump(loop ? loop[0] : 0)
+      return video.play().catch(err => { if (err.name !== 'AbortError' && err.name !== 'NotAllowedError') console.error(JSON.stringify({ stage: 'film-play', key: film.key, detail: String(err) })) })
+    }
 
     // A time in the video as people say it: in the song's time when it's lined up with one (what the counts and the bar above
     // go by), or else the video's own. Before the song begins, that's its start.

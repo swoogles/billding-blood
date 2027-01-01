@@ -53,6 +53,12 @@ run(async person => {
   await inFilm(p, 'Speed ½×')
   check('and back', await film(p, 'v.playbackRate') === 1)
 
+  // Played to the end, ▶ starts it again from the start.
+  await film(p, 'v.currentTime = v.duration - .3')
+  await until('at the end, stopped', () => film(p, 'v.paused && v.currentTime > v.duration - .5'), LONG)
+  await inFilm(p, 'Play')
+  await until('from the start again', () => film(p, '!v.paused && v.currentTime < 3'), LONG)
+
   // A part, shared as a link, opens at that part for whoever it's sent to.
   await film(p, 'v.pause() ?? (v.currentTime = 6)')
   // With no counts, ⟲ on the player starts a part and ends it, outside full screen too, and nothing under the video does.
