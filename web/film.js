@@ -112,6 +112,10 @@ async function linkTo(path, stop) {
   } catch { return { status: 0 } }
 }
 
+// How much room the browser's notice about leaving full screen takes at the bottom, in pixels, and for how long, in
+// milliseconds.
+const NOTICE = 96, NOTICE_FOR = 5000
+
 // How tall a band under the picture must be, in pixels, for the loop's panel.
 const BAND = 200
 
@@ -428,17 +432,23 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     screen.onfullscreenchange = screen.onwebkitfullscreenchange = () => {
       const on = (document.fullscreenElement ?? document.webkitFullscreenElement) === screen
       screen.classList.toggle('full', on)
+      // The browser says along the bottom how to leave full screen, for a few seconds, and no page can stop it: the
+      // controls stand above it meanwhile.
+      clearTimeout(noticed)
+      screen.classList.toggle('notice', on)
+      if (on) noticed = setTimeout(() => { screen.classList.remove('notice'); fit() }, NOTICE_FOR)
       if (!fixing.hidden) putFixing()
       full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen')
       fit()
     }
+    let noticed = 0
 
     // The counts go in the corner of the picture they chose, and the buttons over it in the other top corner. In full
     // screen the picture may be a strip across the middle, so they go by its corners and not the screen's: just outside
     // it where the black band beside it has room, so they cover none of it, and else just inside.
     function fit() {
       // Outside full screen the controls are under the picture; in it, over the bottom of it.
-      const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight : 0
+      const full = screen.classList.contains('full'), CONTROLS = full ? controls.offsetHeight + (screen.classList.contains('notice') ? NOTICE : 0) : 0
       const W = screen.clientWidth, H = full ? screen.clientHeight : video.offsetHeight
       let x = 0, y = 0, w = W, h = H
       if (full && video.videoWidth && video.videoHeight) {

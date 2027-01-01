@@ -99,6 +99,12 @@ run(async person => {
   await inFilm(p, 'Full screen').click()
   await until('full screen', async () => /\bfull\b/.test(await screen.getAttribute('class')) && await inFilm(p, 'Leave full screen').count() === 1)
   const over = p.locator('#film .in-full')
+  // In the browser's own full screen, its notice about leaving takes the bottom for a few seconds: the controls stand above it.
+  if (await p.evaluate(() => !!document.fullscreenElement)) {
+    const gap = async () => { const c = await p.locator('#film .controls').boundingBox(), s = await screen.boundingBox(); return s.y + s.height - c.y - c.height }
+    check('the controls above the notice', await gap() > 80, await gap())
+    await until('then back down', async () => await gap() < 2, LONG * 2)
+  }
   await until('the part of the song over it', async () => await over.isVisible() && /Middle/.test(await over.innerText()))
   check('nothing about looping over the top', !/Repeat|Loop/.test(await over.innerText()))
   const band = p.locator('#film .band'), dock = p.locator('#film .controls'), chip = p.locator('#film .loop-chip')

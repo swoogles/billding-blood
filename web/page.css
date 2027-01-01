@@ -233,7 +233,9 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .hopped.ahead { right: 12% }
 /* The video's controls, ours rather than the browser's (web/film.js): under the picture, or over its bottom in full screen. */
 #film .controls { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: #fff; background: #000 }
-#film .screen.full .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7)) }
+#film .screen.full.notice .controls { bottom: 96px }
+#film .screen.full.notice .loop-chip { bottom: calc(68px + 96px) }
+#film .screen.full .controls { transition: bottom .3s; position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.7)) }
 #film .controls button { flex: none; width: 44px; min-width: 0; min-height: 44px; height: 44px; padding: 0; color: #fff; background: none; border: 0; font-size: 20px; line-height: 1 }
 #film .controls .along { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }
 #film .controls input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--purple); cursor: pointer }
