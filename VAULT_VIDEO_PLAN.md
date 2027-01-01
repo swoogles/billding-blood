@@ -52,7 +52,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
 | V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
 | V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
-| V05 | CLAIMED | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | Sol on bd90274; verify grant lifecycle with disposable rows and S |
+| V05 | DONE | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | vault V4 plus server/vault_grants.blood; S, 11 Blood tests and ship check passed. V06 (lead) wires identity and routes. |
 | V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
@@ -372,3 +372,11 @@ raising the unchanged 4 GB cap.
 Worker cb0e730, ship check 793 Blood and 95 browser suites. Registered the fixture in suites.cjs;
 reran both browsers and three app checks. Six bytes on 206, two before disconnect, zero on expiry;
 counts measure socket writes. Verified exposed and hidden Content-Range locally. V05 next.
+
+2027-01-01 · V05 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V05, Sol until its usage
+limit, another worker model to finish, Opus lead review. Worker 6002f8f: `vault.video_grants`,
+`items.multipart_complete` (default false), helpers locked on the video row, trash revokes links
+and grants in one transaction, restore revives none, purge cascades. Test driver refuses anything
+but a local `_e2e_` database. 11 Blood tests, check, lint on changed files; ship check 793 Blood
+and 95 suites (dance/carried@webkit passed on retry). Lead reran S alone on a fresh V4 template:
+all good. No route yet. V06 next (lead); V09 independently eligible.
