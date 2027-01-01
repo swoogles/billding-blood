@@ -194,14 +194,8 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film h2 { margin: 0; overflow-wrap: anywhere }
 #film video { display: block; width: 100%; max-height: 62dvh; border-radius: 10px; background: #000 }
 #film [hidden] { display: none }
-#film .part, #film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
+#film footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
 #film footer { justify-content: space-between }
-#film .span:not([hidden]) { display: block; margin-top: 10px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
-#film .range { position: relative; height: 36px; margin: 12px 14px 0; touch-action: none }
-#film .range::before { content: ''; position: absolute; left: 0; right: 0; top: 16px; height: 4px; border-radius: 2px; background: var(--soft) }
-#film .range .chosen { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--purple) }
-#film .range .head { position: absolute; top: 8px; width: 2px; height: 20px; margin-left: -1px; background: currentColor }
-#film .range button { position: absolute; top: 4px; width: 28px; min-width: 0; min-height: 0; height: 28px; margin-left: -14px; padding: 0; border-radius: 50% }
 #film output { min-width: 54px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums }
 #film .speeds { display: flex; gap: 4px }
 #film .speeds button { min-width: 48px; padding: 0 8px }
@@ -239,7 +233,7 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .controls .along { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }
 #film .controls input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--purple); cursor: pointer }
 /* The loop, in full screen: ⟲ beside Play, gold on the bar with an end to drag either way, and its times over the bar. */
-#film .screen:not(.full) :is(.in-full-only, .loop-chip, .band) { display: none }
+#film .screen:not(.full) .band { display: none }
 #film .controls .loop-button { width: 36px; height: 36px; min-height: 36px; font-size: 20px; border-radius: 50% }
 #film .controls .loop-button.on { color: #000; background: #ffb703 }
 #film .controls .loop-button.marked { color: #ffb703; outline: 2px dashed #ffb703; outline-offset: -6px }
@@ -248,16 +242,8 @@ main.front button { width: 100%; min-height: 48px; margin: 12px 0; font: 500 16p
 #film .loop-chip { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 14px; border: 1.5px solid #ffb703; border-radius: 20px; color: #fff; background: rgba(0,0,0,.65); font-weight: 600; font-variant-numeric: tabular-nums }
 #film .loop-chip span { flex: 1 1 auto; min-width: 0 }
 #film .loop-chip button { min-height: 32px; height: 32px; padding: 0 12px; color: #fff; background: none; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px }
-#film .screen.banded :is(.loop-chip, .along .end, .repeat-eight) { display: none }
-#film .controls .repeat-eight { width: auto; height: 32px; min-height: 32px; padding: 0 12px; border: 1.5px solid rgba(255,255,255,.6); border-radius: 16px; font-size: 14px; font-weight: 600; white-space: nowrap }
 /* A phone held upright, in full screen: the band under a wide picture has the part, its buttons and the speeds. */
 #film .band { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 14px; overflow: auto; color: #fff }
-#film .band .span:not([hidden]) { margin: 0; font-size: 22px }
-#film .band .range { align-self: stretch; margin: 0 14px }
-#film .band .range::before { background: #ddd }
-#film .band .range .chosen { background: #ffb703 }
-#film .band .range button { background: #ffb703; border-color: #000 }
-#film .band .part { justify-content: center; margin: 0 }
 #film .band button { color: #fff; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.55) }
 #film .band [aria-pressed=true] { color: #000; background: #fff }
 #film .controls output { flex: none; min-width: 0; font-size: 14px; color: #fff }

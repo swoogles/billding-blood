@@ -219,6 +219,8 @@ export function counter(host, { beats, marks }) {
       const k = i === 0 ? Math.max(0, n) : n
       return [one(g) + k * bar, one(g) + (k + 1) * bar]
     },
+    // Which eight is playing at song time `t`, from 1, as the counts say it.
+    eightOf: t => at(t).eight,
     // Where each song's counts begin, in song time, in order.
     firsts: () => grids.map(g => g.first),
     // Which song's counts are playing at song time `t`, and how long its beat is.

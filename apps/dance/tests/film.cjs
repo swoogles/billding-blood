@@ -51,15 +51,13 @@ run(async person => {
 
   // A part, shared as a link, opens at that part for whoever it's sent to.
   await film(p, 'v.pause() ?? (v.currentTime = 6)')
-  await inFilm(p, 'Loop from here')
-  await until('waits for the end', async () => /Loop from 0:06/.test(await said(p)))
+  // With no counts, ⟲ on the player starts a part and ends it, outside full screen too, and nothing under the video does.
+  check('no loop buttons under the video', !(await p.locator('#film').getByRole('button', { name: 'Loop from here' }).count()))
+  await inFilm(p, 'Loop: start here')
+  await until('waits for the end', async () => /Loop from 0:06/.test(await p.innerText('#film .loop-chip')))
   await film(p, 'v.currentTime = 7.2')
-  await inFilm(p, 'To here')
-  await until('the part is set', async () => /0:06[\s\S]*0:07\.2/.test(await said(p)))
-  check('its times above the bar, and no buttons for each end', await p.evaluate(() => {
-    const span = document.querySelector('#film .span'), range = document.querySelector('#film .range')
-    return !span.hidden && /0:06 – 0:07\.2/.test(span.textContent) && span.nextElementSibling === range && !document.querySelector('#film .nudge')
-  }))
+  await inFilm(p, 'Loop: end here')
+  await until('the part is set, over the picture and gold on the bar', async () => /⟲ 0:06 – 0:07\.2 · 1\.2 s/.test(await p.innerText('#film .loop-chip')) && await p.locator('#film .controls .stretch').isVisible())
   await p.evaluate(() => { navigator.share = async it => { window.shared = it } })
   await inFilm(p, 'Share this part')
   const sent = await until('shared', () => p.evaluate(() => window.shared))
@@ -69,8 +67,8 @@ run(async person => {
   await shot(bea, 'dance-film-shared')
   await bea.close()
 
-  await inFilm(p, 'Clear')
-  await until('the whole video again', async () => /Loop from here/.test(await said(p)) && !/from=/.test(p.url()))
+  await inFilm(p, 'Clear the loop')
+  await until('the whole video again', async () => await p.locator('#film .loop-chip').isHidden() && await p.locator('#film').getByRole('button', { name: 'Loop: start here' }).count() === 1 && !/from=/.test(p.url()))
   await film(p, 'v.pause() ?? (v.currentTime = 9)')
   await until('there', () => film(p, 'v.currentTime === 9'))
   await inFilm(p, 'Close')
