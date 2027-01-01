@@ -70,9 +70,12 @@ pub fn RunnerConfig.find(c: RunnerConfig, name: str) -> Option<Configured> {
     .None
 }
 
+/// What the page calls command `c`: its title, or its name when it has none.
+pub fn Configured.label(c: Configured) -> str { if c.title.is_empty() { c.name.clone() } else { c.title.clone() } }
+
 /// What the runner tells the server it offers: each command's name, device and title, and never what it runs.
 pub fn RunnerConfig.offered(c: RunnerConfig) -> Vec<Command> {
-    [Command { name: cmd.name.clone(), device: cmd.device.clone(), title: if cmd.title.is_empty() { cmd.name.clone() } else { cmd.title.clone() }, confirm: cmd.confirm } for cmd in c.commands]
+    [Command { name: cmd.name.clone(), device: cmd.device.clone(), title: cmd.label(), confirm: cmd.confirm } for cmd in c.commands]
 }
 
 /// The address of the runner's route `path` on the server in `c`.
