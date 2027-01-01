@@ -578,8 +578,12 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // Again when the screen changes, or what's in it: the counts drawn another way, or the font coming in.
     let sizes = ''
     const resized = new ResizeObserver(() => {
-      const now = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join()
-      if (now !== sizes) { fit(); sizes = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join() }
+      // Measured in the next frame: restyling what's observed inside its own callback makes WebKit report a loop of resizes as an error.
+      requestAnimationFrame(() => {
+        if (listening.signal.aborted) return
+        const now = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join()
+        if (now !== sizes) { fit(); sizes = [screen, screen.querySelector('.counts'), atTop].map(e => e ? `${e.offsetWidth}x${e.offsetHeight}` : '').join() }
+      })
     })
     resized.observe(screen)
     resized.observe(atTop)

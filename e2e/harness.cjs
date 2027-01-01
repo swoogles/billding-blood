@@ -123,6 +123,7 @@ const hold = {
   slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0,
   // Exact object keys: cut the next suitable GET after this many bytes, or leave Content-Range hidden from browser JS.
   interruptAfter: new Map(),
+  interruptOn: new Map(),
   hideContentRange: new Set(),
 }
 const transfers = new Map()
@@ -200,9 +201,11 @@ const keeper = http.createServer((q, r) => {
     }
     // A ranged read can be held half way as a whole file is (above): its 206 and Content-Range go out first.
     if (q.method === 'GET' && range && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, body, hold.halfway, write, end, status)
-    const cut = hold.interruptAfter.get(key)
-    if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length) {
+    // `interruptOn` (optional) says which ranged GET since the last reset is cut: 2 is the second slice of a save.
+    const cut = hold.interruptAfter.get(key), on = hold.interruptOn.get(key)
+    if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length && (on === undefined || count.ranges.length === on)) {
       hold.interruptAfter.delete(key)
+      hold.interruptOn.delete(key)
       r.setHeader('content-length', body.length)
       r.writeHead(status)
       return write(body.subarray(0, cut), () => { count.interrupted++; r.destroy() })
@@ -300,7 +303,8 @@ async function run(test, most = SUITE) {
       p.on('console', m => { if (m.type() === 'error' || process.env.CHATTY) p.log.push(safeLog(m.text()).slice(0, 220)) })
       // What WebKit says of a request to our own site that leaving the page cut short.
       const cut = e => /due to access control checks/.test(e) && String(e).includes('localhost')
-      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + safeLog(e)); check('no page errors', false, `${safeLog(e)}, after "${past}"`) })
+      // The stack says where it came from (WebKit's "Load failed" has none of its own).
+      p.on('pageerror', e => { if (cut(e)) return; p.log.push('PAGEERROR ' + safeLog(e)); check('no page errors', false, `${safeLog(e)}, after "${past}"${e.stack ? `\n${safeLog(e.stack)}` : ''}`) })
       if (email) {
         await p.goto(`${site}/auth/signin?return=${encodeURIComponent(at)}`)
         await shot(p, 'sign-in')

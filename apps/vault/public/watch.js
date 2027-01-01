@@ -47,7 +47,9 @@ async function open() {
   if (r.status === 404) return ended()
   if (r.status === 401) return location.reload()
   if (!r.ok) return status.textContent = "Couldn't open this video. Try again."
-  const d = await r.json()
+  // Its body can fail on its own (a connection that drops, or the page going away as it's read): that's said here, not left unhandled.
+  const d = await r.json().catch(() => null)
+  if (!d) return status.textContent = "Couldn't open this video. Try again."
   video = { item: d.item, name: d.name, about: `${d.width && d.height ? `${d.width}×${d.height} · ` : ''}${size(d.bytes)}` }
   until.textContent = `Shared with you until ${day(d.until)}.`
   status.textContent = `${d.duration ? `${Math.round(d.duration)} s · ` : ''}${size(d.bytes)}`

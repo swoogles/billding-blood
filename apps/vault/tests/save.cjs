@@ -8,6 +8,7 @@ const crypto = require('crypto'), fs = require('fs'), path = require('path')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
 const { run, sql, check, until, held, hold, bucketStats, resetBucketStats, signOut, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 const { fingerprint } = require('./lib/passkey.cjs')
+const { KEY, panel, choice, said, shown, tile, film, playing, kept, nothingKept, closeAll } = require('./lib/keeping.cjs')
 
 const WEBKIT = process.env.BROWSER === 'webkit'
 const BARS = fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm'))
@@ -16,42 +17,6 @@ const PART = 8 * 1024 * 1024, BIG_SIZE = 2 * PART + 17
 const ITEM = '00000000-0000-4000-8000-0000000000d1', BIG = '00000000-0000-4000-8000-0000000000d2'
 const MEMBER = 'ana@example.com', RECIPIENT = 'bo@example.com'
 const GRANT = crypto.randomUUID(), GRANT_BIG = crypto.randomUUID()
-const KEY = id => `local/vault/originals/${id}`
-
-const panel = p => p.locator('dialog#keep')
-const choice = (p, name) => panel(p).getByRole('button', { name, exact: true })
-const said = p => panel(p).locator('[role=status]').innerText().catch(() => '')
-const shown = p => panel(p).isVisible().catch(() => false)
-const tile = (p, name) => p.locator('button.tile', { hasText: name }).first().click()
-// The player as the page has it: whether it plays from a copy (a blob) and where it is.
-const film = p => p.evaluate(() => {
-  const v = document.querySelector('#film video')
-  return v ? { local: v.src.startsWith('blob:'), paused: v.paused, t: v.currentTime, ready: v.readyState } : null
-})
-const playing = async p => (await film(p))?.ready > 2 && !(await film(p)).paused && (await film(p)).t > .3
-// What this browser keeps: the copy files, and the records of them. Nothing is opened that isn't there already.
-const kept = p => p.evaluate(async () => {
-  let files = 0, records = 0
-  try { for await (const _ of (await (await navigator.storage.getDirectory()).getDirectoryHandle('local-media')).keys()) files++ } catch {}
-  if ((await indexedDB.databases()).some(d => d.name === 'local-media')) {
-    records = await new Promise(done => {
-      const r = indexedDB.open('local-media')
-      r.onerror = () => done(0)
-      r.onsuccess = () => {
-        const db = r.result
-        try { const q = db.transaction('records').objectStore('records').count(); q.onsuccess = () => { db.close(); done(q.result) } } catch { db.close(); done(0) }
-      }
-    })
-  }
-  return { files, records }
-})
-const nothingKept = async p => JSON.stringify(await kept(p)) === '{"files":0,"records":0}'
-// Shuts whatever is open over the page: the player, then the choices.
-async function closeAll(p) {
-  if (await shown(p)) await choice(p, 'Close').click()
-  if (await p.locator('#film').count()) await p.locator('#film header button', { hasText: '✕' }).click()
-  await until('nothing is open over the page', async () => !(await p.locator('#film').count()) && !(await shown(p)), LONG)
-}
 
 run(async person => {
   sql('DELETE FROM vault.video_grants; DELETE FROM vault.clips; DELETE FROM vault.links; DELETE FROM vault.items; DELETE FROM vault.passkeys')
