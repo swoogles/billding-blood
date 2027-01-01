@@ -440,9 +440,9 @@ pub fn update_dance(mut m: Model, msg: DanceMsg) {
             let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
             if i >= all.len() { return }
             m.dance.editing = all[i].id.clone()
-            m.dance.above = if i > 0 { all[i - 1].id.clone() } else { "" }
+            m.dance.above = if i > 0 && all[i - 1].piece == all[i].piece { all[i - 1].id.clone() } else { "" }
             let fields: Vec<Field> = [Field { label: "Title", value: all[i].title.clone() }]
-            if i > 0 { fields.push(Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
+            if !m.dance.above.is_empty() { fields.push(Field { label: "Place in the list", kind: "choice", value: STAY, choices: [STAY, MOVE_UP] }) }
             let choices = m.whose(true)
             fields.push(Field { label: "Piece", value: if all[i].piece.is_empty() { choices.get_cloned(0) ?? "" } else { dance.piece_name(all[i].piece) }, kind: "choice", choices })
             m.page.show_form(Form { id: "video", title: "Edit the video", ok: "Save", extra: "Remove", fields })

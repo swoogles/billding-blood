@@ -153,10 +153,13 @@ priv fn video_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
     if m.can_film() { rows.push(.Press(dance_button("film", "Add a video", .Film, .Plain))) }
     let all = m.dance.view.videos_for(m.dance.view.prefs.pieces)
     for i in 0..all.len() {
+        if i == 0 || all[i].piece != all[i - 1].piece {
+            rows.push(.Heading(if all[i].piece.is_empty() { "Unassigned" } else { dance.piece_name(all[i].piece) }))
+        }
         let going = if all[i].failed || all[i].ready { all[i].note.clone() } else { "Still being made" }
         let long: Option<f64> = if m.film_long(all[i].id) is .Some(s) { .Some(s) } else { all[i].seconds }
         let song = if m.dance.view.music_of(all[i].piece) is .Some(one) { all[i].in_song(one.sheet, long) } else { all[i].in_song(dance.CueSheet {}, long) }
-        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([dance.piece_name(all[i].piece), move song, move going]), msg: Message.press<Msg>(.Watch(i)),
+        rows.push(.Pick { label: all[i].title.clone(), after: "", detail: txt.dotted([move song, move going]), msg: Message.press<Msg>(.Watch(i)),
             beside: if m.is_dancer() && m.dance.view.may_change(all[i]) { .Some(dance_button("retitle", "Edit", .Retitle(i), .Quiet)) } else { .None } })
     }
     if all.is_empty() { rows.push(.Note("No videos yet.")) }

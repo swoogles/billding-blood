@@ -33,7 +33,7 @@ run(async person => {
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
   const p = await person('dance', ANA, `${HOME}?show=videos`)
   // Its length is the server's, so the list gives where it ends before it's ever opened here.
-  await until('the video, and the part of the song it is', has(p, `Medley ${n}`, 'Song 0:01–0:21'), LONG)
+  await until('the video and both parts it covers', has(p, `Medley ${n}`, 'First song → Second song'), LONG)
   // What they chose before is put aside: a dancer always sees the ball.
   await p.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"section"}'))
   await p.getByRole('button', { name: new RegExp(`Medley ${n}`) }).click()

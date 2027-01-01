@@ -95,7 +95,12 @@ pub fn title_from(name: str) -> str {
 /// The videos for someone in `chosen`, or all of them when that's no piece.
 pub fn View.videos_for(v: View, chosen: Vec<str>) -> Vec<Video> {
     let out: Vec<Video> = []
-    for one in v.videos { if chosen.is_empty() || chosen.contains(one.piece) || v.may_change(one) { out.push(one.clone()) } }
+    // Keep the list, Edit indices and player swipes in the same order.
+    let pieces: Vec<str> = []
+    for one in v.videos {
+        if !pieces.contains(one.piece) && (chosen.is_empty() || chosen.contains(one.piece) || v.may_change(one)) { pieces.push(one.piece.clone()) }
+    }
+    for p in pieces { for one in v.videos { if one.piece == p { out.push(one.clone()) } } }
     out
 }
 
@@ -105,20 +110,17 @@ pub fn View.may_change(v: View, one: Video) -> bool {
     if one.piece.is_empty() { !v.leads.is_empty() } else { v.leads.contains(one.piece) }
 }
 
-/// Where in its piece's song a video begins, for its row: "Song from 1:05 · Chorus", or "Song 1:05–2:57 · Chorus" once
-/// this device knows how long the video is (`length`, in seconds). One that's ready but wasn't lined up with the song
-/// keeps the room's own sound, and has no formations to follow.
+/// The part already playing and the last one reached before the cut.
 pub fn Video.in_song(v: Video, sheet: CueSheet, length: Option<f64>) -> str {
     // Its note says why there's no piece.
     if v.piece.is_empty() { return "" }
-    let .Some(offset) = v.songOffset else { return if v.ready && !v.failed { "Not lined up with the song" } else { "" } }
-    let at: Option<u64> = .None
-    for i in 0..sheet.cues.len() { if sheet.cues[i].at <= offset + 0.05 { at = .Some(i) } }
-    let cue = if at is .Some(i) { " · ${sheet.cues[i].name}" } else { "" }
-    let start = std.num.max(0.0f64, offset)
-    if length is .Some(long) {
-        return "Song ${txt.minutes(start)}–${txt.minutes(std.num.max(start, offset + long))}$cue"
+    let .Some(offset) = v.songOffset else { return "" }
+    let first = ""
+    let last = ""
+    for cue in sheet.cues {
+        if cue.at > offset && cue.at >= offset + (length ?? 0.0) { break }
+        if cue.at <= offset || first.is_empty() { first = cue.name.clone() }
+        last = cue.name.clone()
     }
-    if offset <= 0.05 { return "Song from the start" }
-    "Song from ${txt.minutes(offset)}$cue"
+    if first == last || last.is_empty() { first } else { "$first → $last" }
 }
