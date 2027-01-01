@@ -63,7 +63,7 @@ function playback() {
   }
 }
 const film = films({
-  saved, share, closed: () => tell(4, 'FilmClosed'),
+  saved, share, remembered: playback, closed: () => tell(4, 'FilmClosed'),
   measured: (key, seconds) => {
     const row = [...island.querySelectorAll('[data-playback]')].find(r => r.dataset.playback.startsWith(`film ${key} `))
     if (row) saved.set(`duration ${row.dataset.playback}`, String(seconds))

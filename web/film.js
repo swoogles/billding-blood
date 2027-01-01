@@ -95,7 +95,7 @@ const lasting = t => t < 60 ? `${tenths(t)} s` : clock(t)
 // it is, `recounted` where its counts were moved to begin, `stepped` asks for the one before (-1) or after (1), `acted`
 // does one of the film's `actions` to the part chosen, `tool` one of its `tools` to the film, and `saved` keeps where they were.
 // `origin` finds what a film was opened from, to grow out of and shrink back into.
-export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin }) {
+export function films({ share, closed, moved, measured, recounted, stepped, acted, tool, saved, origin, remembered }) {
   let open = null
 
   function show(film) {
@@ -674,6 +674,8 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       cancelAnimationFrame(frame)
       if (isFull()) fullScreen(false)
       keep(true)
+      // Back and swipes also close a panel, without sending the Close action.
+      remembered?.()
       gone.abort()
       video.pause()
       release()
