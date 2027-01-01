@@ -68,7 +68,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | OPEN | V15 | worker | multipart,server-tests | - | Finish a large multipart upload within patience |
 | V20 | OPEN | V15 | worker | share-in,vault-ui | - | Bound and clear share-in staging |
-| V21 | CLAIMED | V15 | worker | bucket-cors | plan-vault-video-V21 | Haiku on 6641660; ExposeHeaders Content-Range and Accept-Ranges, not applied |
+| V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
 | V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
 | V23 | OPEN | V22,V19 | lead | bucket-verify | - | Verify on a controlled bucket |
 
@@ -552,3 +552,12 @@ Accepted, not blocking: peak local staging ≈2× size during join (`prepare` ch
 no rate limit on member upload and /media routes (unlocked members only; grants and /s/ are
 limited); `files.js` `fetchWhole` holds a whole file in memory but Vault never calls it.
 Tigris (per VAULT_PLAN 10a) documents 10,000 parts of 5 MiB–5 GiB; to confirm in V23.
+
+2027-01-01 · V21 CLAIMED → REVIEW → DONE on landing · plan-vault-video-V21, Haiku, Opus review.
+Worker f586144: `tools/bucket-cors.mjs` managed rule `billding-blood-browser-origins-v1` exposes
+Content-Length, ETag, Content-Range and Accept-Ranges; an existing managed rule is replaced where its
+first copy stood (origins unioned, other rules untouched), a missing one appended. `BUCKET_CORS.md`
+says why. 9 tests with the mocked CLI; no bucket or credentials touched. V22 (operator): dry run
+`node tools/bucket-cors.mjs --bucket "$BUCKET_NAME"`, check the managed rule's ExposeHeaders go from
+[Content-Length, ETag] to the four and nothing else changes, then add
+`--apply "--confirm-bucket=$BUCKET_NAME"`.
