@@ -52,7 +52,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V02 | DONE | - | worker | player,dance-tests | plan-vault-video-V02 | D and ship check passed (791 Blood, 34 browser suites). Both handles honor nudge; V12 sets 1 s in Vault. |
 | V03 | DONE | - | worker | multipart | plan-vault-video-V03 | M and 3 Blood tests passed for simulated 20 GB; V04 next. V15 still needs controlled bucket evidence. |
 | V04 | DONE | - | worker | bucket-tests | plan-vault-video-V04 | bucket_transfer passed Chromium and WebKit; use bucketStats(key) and resetBucketStats(key) in V10/V14. V05 next. |
-| V05 | OPEN | V01 | worker | grants,migrations,server-tests | - | Grant lifecycle |
+| V05 | CLAIMED | V01 | worker | grants,migrations,server-tests | plan-vault-video-V05 | Sol on bd90274; verify grant lifecycle with disposable rows and S |
 | V06 | OPEN | V05 | lead | grants,auth,server-tests | - | Recipient access boundary |
 | V07 | OPEN | V06 | worker | vault-ui,vault-tests | - | Share and revoke |
 | V08 | OPEN | V06,V04 | worker | grants,server-tests | - | Renewable media descriptors |
