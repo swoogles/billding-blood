@@ -2,7 +2,7 @@ import { clock } from './film.js'
 
 // One drawer for the lifetime of the member's player. The recipient player never requests a list.
 export function sections(path, { video, signal, button, make, play, jump, set, selection }, denied) {
-  let ranges = [], revision, editing = -1, current = -1, busy = false
+  let ranges = [], revision, editing = -1, current = -1, busy = false, attempts = 0
   const active = () => current >= 0
   const action = button('Add section', () => {
     const range = selection()
@@ -54,6 +54,8 @@ export function sections(path, { video, signal, button, make, play, jump, set, s
   }
   function start(i) {
     current = i
+    attempts = 1
+    message.textContent = ''
     jump(ranges[i].from)
     play()
     draw()
@@ -62,7 +64,22 @@ export function sections(path, { video, signal, button, make, play, jump, set, s
     if (active()) { current = -1; draw() }
   }
   function advance(ended = false) {
-    if (!active() || (!ended && video.currentTime < ranges[current].to)) return
+    if (!active()) return
+    const { from, to } = ranges[current]
+    // WebKit can report a previous seek's completion even after a new jump.
+    // Don't count that stale time as having played the new section.
+    if (attempts) {
+      if (video.currentTime < from - .05 || video.currentTime >= to) {
+        if (video.seeking) return
+        if (++attempts <= 3) { jump(from); play(); return }
+        message.textContent = `Couldn’t reach section ${current + 1}.`
+        video.pause()
+        stop()
+        return
+      }
+      attempts = 0
+    }
+    if (!ended && video.currentTime < to) return
     if (current + 1 < ranges.length) start(current + 1)
     else { video.pause(); stop() }
   }
