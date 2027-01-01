@@ -94,7 +94,7 @@ run(async person => {
   const q = await person('dance', ANA, HOME)
   await ready(q)
   await clock(q)
-  await press(q, 'Whole schedule')
+  await press(q, 'Schedule')
   await until('the schedule', has(q, 'First Showing', 'Finale', 'Show 2 past dates'))
   await press(q, 'Follow in your calendar')
   await until('to follow in a calendar', has(q, 'show calls for Uprising'))
@@ -105,8 +105,12 @@ run(async person => {
   check('a feed is for anyone', feed.includes('SUMMARY:Uprising rehearsal') && !feed.includes('Roller Disco'))
   sql('DELETE FROM dance.google_calendars')
 
-  // The stage opens on its first formation.
+  // The stage opens on its first formation, for the piece's leaders only.
   await q.goto(`${q.site}${HOME}?show=music&piece=uprising`)
+  await until('the music screen', has(q, 'Home', 'Videos', 'Music'), LONG)
+  check('no formations for a dancer', !(await q.getByRole('button', { name: 'View formations' }).count()))
+  sql(`INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', '${ANA}', 'test') ON CONFLICT DO NOTHING`)
+  await q.reload()
   await press(q, 'View formations')
   const stage = q.locator('#formations[open]')
   await stage.waitFor()

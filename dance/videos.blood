@@ -24,6 +24,8 @@ pub struct Video {
     /// Where its stage is in the picture, if a leader has said: the four corners (back left, back right, front right,
     /// front left) as fractions across and down, eight numbers.
     pub lineup: Vec<f64> = [],
+    /// How long it is, when the server has measured it.
+    pub seconds: Option<f64> = .None,
 }
 
 /// A leader's line-up for one video.

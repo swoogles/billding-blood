@@ -28,11 +28,12 @@ run(async person => {
     INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(SHEET)}', 'test');
     INSERT INTO dance.stage_blocking (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(blocking)}', 'test') ON CONFLICT (piece) DO UPDATE SET body = excluded.body;
     INSERT INTO dance.people (email, body) VALUES ('${ANA}', '{"pieces":["uprising"],"chosen":true}');
-    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by, song_offset)
-      VALUES ('${id}', 'uprising', 'Medley ${n}', 'x', '${key}', 9, 'ready', 'test', 1)`)
+    INSERT INTO dance.videos (id, piece, title, original_key, file_key, size, state, added_by, song_offset, seconds)
+      VALUES ('${id}', 'uprising', 'Medley ${n}', 'x', '${key}', 9, 'ready', 'test', 1, 20)`)
   held.set(key, { type: 'video/webm', bytes: fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm')) })
   const p = await person('dance', ANA, `${HOME}?show=videos`)
-  await until('the video, and where in the song it begins', has(p, `Medley ${n}`, 'Song from 0:01'), LONG)
+  // Its length is the server's, so the list gives where it ends before it's ever opened here.
+  await until('the video, and the part of the song it is', has(p, `Medley ${n}`, 'Song 0:01–0:21'), LONG)
   // What they chose before is put aside: a dancer always sees the ball.
   await p.evaluate(() => localStorage.setItem('film.counts', '{"style":"phrase","place":"section"}'))
   await p.getByRole('button', { name: new RegExp(`Medley ${n}`) }).click()

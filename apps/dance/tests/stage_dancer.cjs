@@ -1,4 +1,4 @@
-// A dancer's formations (once e2e/stage_paths.cjs, stage_play.cjs): the walk into a formation with a warning where two pass
+// A dancer's formations, as a leader of the piece sees them (only leaders open formations) (once e2e/stage_paths.cjs, stage_play.cjs): the walk into a formation with a warning where two pass
 // close, the paths, which one they are standing out on every visit, a printout, and the formations played on the song's clock,
 // stopping on the one danced then.
 const { HOME, has } = require('../../../e2e/next.cjs')('dance')
@@ -13,7 +13,8 @@ const sheet = { bpm: 120, firstBeat: 0, leadIn: 8, cues: [{ id: 'first', at: 0, 
 run(async person => {
   sql(`DELETE FROM dance.stage_blocking WHERE piece = 'uprising'; DELETE FROM dance.cue_sheets WHERE piece = 'uprising';
     INSERT INTO dance.stage_blocking (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(blocking)}', 'test');
-    INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(sheet)}', 'test')`)
+    INSERT INTO dance.cue_sheets (piece, body, updated_by) VALUES ('uprising', '${JSON.stringify(sheet)}', 'test');
+    INSERT INTO dance.piece_leaders (piece, email, added_by) VALUES ('uprising', 'paths@example.com', 'test') ON CONFLICT DO NOTHING`)
   const p = await person('dance', 'paths@example.com', `${HOME}?show=music&piece=uprising`)
   const dialog = p.locator('#formations[open]')
   const open = async () => {

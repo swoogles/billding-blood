@@ -23,7 +23,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     let screen = m.dance.screen()
     let title = match screen {
         "pieces" => "Your pieces", "videos" => "Videos", "schedule" => "Schedule",
-        "leaders" => "Who leads", "music" => dance.piece_name(m.dance.place.piece), _ => "Move the Butte",
+        "leaders" => "Who leads", "music" => if m.dance.place.piece.is_empty() { "Music" } else { dance.piece_name(m.dance.place.piece) }, _ => "Move the Butte",
     }
     let page = "page-$screen"
     v.main(key: page) { v =>
@@ -36,16 +36,17 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         }
     }
     v.nav(label: "Dance", class: "bar") { v =>
-        if screen == "music" && m.page.sound.is_ready() { player(m, mut v) }
+        if screen == "music" && m.page.sound.is_ready() { v.div(class: "player") { v => player(m, mut v) } }
         if m.page.sync.waiting > 0 { v.p(role: "status") { v => v.text("${m.page.sync.waiting} waiting to save") } }
+        // The same way to each part on every screen: the videos and the music are never more than a tap away.
         if !screen.is_empty() { v.button("home", "Home", .Press(.Home)) }
-        if screen != "music" {
-            if m.dance.known {
-                if dance_ui.TODOS && screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
-                if !m.in_crew() { v.button("pieces", "Your pieces", .Press(.Pieces)) }
-            }
-            v.button("schedule", "Whole schedule", .Press(.Schedule))
+        if m.dance.known && m.page.stage == .Ready {
+            v.button("videos", "Videos", .Press(.Videos), class: if screen == "videos" { "chosen" } else { "" })
+            v.button("music", "Music", .Press(.Songs), class: if screen == "music" { "chosen" } else { "" })
         }
+        if dance_ui.TODOS && m.dance.known && screen.is_empty() { v.button("add", "Add a to-do", .Press(.Add), class: "primary") }
+        v.button("schedule", "Schedule", .Press(.Schedule), class: if screen == "schedule" { "chosen" } else { "" })
+        if m.dance.known && !m.in_crew() { v.button("pieces", "Your pieces", .Press(.Pieces), class: if screen == "pieces" { "chosen" } else { "" }) }
     }
 }
 

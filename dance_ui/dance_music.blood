@@ -149,8 +149,14 @@ fn music_rows<Msg: Message + std.Clone>(m: Model) -> Vec<Row<Msg>> {
         rows.push(.Press(Button { key: "sign-in", label: "Sign in", msg: Message.sign_in<Msg>(), kind: .Primary }))
         return rows
     }
+    if m.dance.place.piece.is_empty() {
+        m.music_picks(mut rows)
+        if rows.len() == 1 { rows.push(.Note("No music yet.")) }
+        return rows
+    }
     let .Some(one) = m.dance.piece_playing() else { rows.push(.Note("There's no such piece.")); return rows }
-    if m.is_dancer() && !m.dance.marking {
+    // Formations are for the piece's leaders (and admins, who lead every piece).
+    if m.is_dancer() && !m.dance.marking && m.dance.view.leads.contains(one.piece) {
         rows.push(.Press(dance_button("stage", if m.dance.fetching_stage.is_empty() { "View formations" } else { "Loading formations…" }, .Stage, .Plain)))
     }
     if one.song is .None {

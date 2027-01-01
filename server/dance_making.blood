@@ -44,11 +44,29 @@ pub fn keep_making(config: Config, move stop: Shared<Atomic<bool>>) needs { Db, 
                 make_video(config.ffmpeg, bucket, v)
                 std.tasks.Task.cancel(move awake)
             }
-        } else if !(config.discuss_making && clean_turns(config.ffmpeg, bucket, stop)) && !clip_awake(config, bucket) {
+        } else if !(config.discuss_making && clean_turns(config.ffmpeg, bucket, stop)) && !clip_awake(config, bucket) && !measure_one(config.ffmpeg, bucket) {
             if !wait_while_running(stop, tick, LOOK_EVERY_S) { return }
         }
     }
 }
+
+/// Measures one made before lengths were kept, from the bucket: whether there was one. One that can't be measured is
+/// kept as 0, so it isn't tried again.
+priv fn measure_one(ffmpeg: str, bucket: Bucket) -> bool needs { Db, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let found = try Db.query("dance-video-unmeasured", "SELECT id, file_key FROM dance.videos WHERE seconds IS NULL AND file_key IS NOT NULL AND state = 'ready' AND removed_at IS NULL LIMIT 1", [])
+    let .Ok(rows) = found else { return false }
+    if rows.rows.is_empty() { return false }
+    let id = text_at(rows.rows[0], 0)
+    let link = bucket.link("GET", bucket.unprefixed(text_at(rows.rows[0], 1)), 600, .None)
+    let said: Option<f64> = if media.run(ffprobe_beside(ffmpeg), media.length_args(link), 1000) is .Done(out) { media.seconds_of(out) } else { .None }
+    if said is .None { log("warn", "dance-video-measure", "couldn't measure $id", "") }
+    let kept = try Db.query("dance-video-measured", "UPDATE dance.videos SET seconds = $$2::float8 WHERE id = $$1", [t(id), t("${said ?? 0.0}")])
+    if kept.is_err() { log("error", "dance-video-measure", "couldn't keep $id's length", ""); return false }
+    true
+}
+
+/// ffprobe comes with ffmpeg.
+priv fn ffprobe_beside(ffmpeg: str) -> str { "${ffmpeg[0..ffmpeg.len() - "ffmpeg".len()]}ffprobe" }
 
 /// Cuts a Vault clip if one is waiting, staying awake while it does: whether there was one.
 priv fn clip_awake(config: Config, bucket: Bucket) -> bool needs { Db, http.Client, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
@@ -148,9 +166,7 @@ priv fn make_in(ffmpeg: str, bucket: Bucket, v: Waiting, dir: str) needs { Db, s
     let piece = if found is .Some((i, _)) { pieces[i].clone() } else { v.piece.clone() }
     // A piece that was said keeps its song even where it wasn't heard; one that wasn't said has none.
     let song: Option<str> = if found is .Some((i, _)) { .Some(files[i].clone()) } else if guessing { .None } else { files.get_cloned(0) }
-    // ffprobe comes with ffmpeg.
-    let ffprobe = "${ffmpeg[0..ffmpeg.len() - "ffmpeg".len()]}ffprobe"
-    let .Some(seconds) = media.seconds_of(step("length", ffprobe, media.length_args(recording), 1000)?) else { fail unmade("the recording has no length") }
+    let .Some(seconds) = media.seconds_of(step("length", ffprobe_beside(ffmpeg), media.length_args(recording), 1000)?) else { fail unmade("the recording has no length") }
     let video = "$dir/video.mp4"
     let poster = "$dir/poster.jpg"
     let offset: Option<f64> = if found is .Some((_, m)) { .Some(m.offset) } else { .None }
@@ -172,8 +188,8 @@ priv fn make_in(ffmpeg: str, bucket: Bucket, v: Waiting, dir: str) needs { Db, s
     // Unless a leader chose a piece while it was being made.
     let saved = try Db.query("dance-video-made", """
         UPDATE dance.videos SET file_key = $$2, poster_key = $$3, size = $$4::bigint, song_offset = $$5::float8, note = $$6, matcher = $$7::int,
-          piece = CASE WHEN piece = '' THEN $$8 ELSE piece END, state = 'ready', updated_at = now() WHERE id = $$1
-        """, [t(id), t("${bucket.prefix}$file_key"), t("${bucket.prefix}$poster_key"), t("$size"), maybe(at), t(note), t("${media.VERSION}"), t(piece)])
+          piece = CASE WHEN piece = '' THEN $$8 ELSE piece END, seconds = $$9::float8, state = 'ready', updated_at = now() WHERE id = $$1
+        """, [t(id), t("${bucket.prefix}$file_key"), t("${bucket.prefix}$poster_key"), t("$size"), maybe(at), t(note), t("${media.VERSION}"), t(piece), t("$seconds")])
     if saved.is_err() { fail unmade("the database didn't take it") }
     log("info", "dance-video-made", id, "${size / 1_000_000} MB, ${if piece.is_empty() { "no piece" } else { piece }}, song at ${at ?? "none"}")
 }
