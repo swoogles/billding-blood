@@ -64,13 +64,14 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
 | V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Keep in this browser is unsupported in production until V22 exposes Content-Range. |
 | V16 | OPEN | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | - | Raise cap together |
-| V17 | OPEN | V16 | human | devices | - | Physical device evidence |
+| V17 | OPEN | V16,V24 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
 | V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
 | V20 | DONE | V15 | worker | share-in,vault-ui | plan-vault-video-V20 | share-in refuses over shareMost or low room before staging; failed/cancelled sends drop it. Chromium-only worker paths. V16 raises shareMost with MOST. |
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
-| V22 | OPEN | V21 | human | bucket-ops | - | Apply CORS and authorize a test bucket |
-| V23 | OPEN | V22,V19 | lead | bucket-verify | - | Verify on a controlled bucket |
+| V22 | DONE | V21 | human | bucket-ops | plan-vault-video-V23 | Owner authorized a controlled test bucket and experiments (2027-01-01). Production CORS moved to V24. |
+| V23 | DONE | V22,V19 | lead | bucket-verify | plan-vault-video-V23 | Tigris: 20 GB shape lists in 2.6 s, completes in 1.8 s; range, expiry, V10 save pass from the Vault origin. Bucket destroyed. V16 next. |
+| V24 | OPEN | V23 | human | bucket-ops | - | Apply the CORS rule in production |
 
 ### V01 — Freeze the contracts
 Read `server/vault_shares.blood`, `server/vault.blood`, `server/gate.blood`, `server/auth.blood`,
@@ -217,6 +218,13 @@ than 1,000 parts lists across pages and completes within V19's patience; abort l
 V10 saves a synthetic file end to end. Measure list and complete times against V19's 20 s and 120 s,
 and confirm a finish lasting over 60 s passes Fly's proxy and the server's own request handling to the
 client (V19's 240 s). Record timings and costs, delete everything, then V16.
+
+### V24 — HUMAN: apply the CORS rule in production
+Only the operator holds production's bucket credentials. With them in the environment (never in
+arguments or files), run `node tools/bucket-cors.mjs --bucket "$BUCKET_NAME"`; the managed rule's
+ExposeHeaders should go from [Content-Length, ETag] to add Content-Range and Accept-Ranges, and nothing
+else change. Then add `--apply "--confirm-bucket=$BUCKET_NAME"`. V23 proved the same rule on Tigris.
+Until then, Keep in this browser reports unsupported in production and offers Download.
 
 ### V17 — HUMAN: long playback and saving
 Record browser/OS, available space, transfer bytes and result per case on Pixel Chrome, iPhone Safari
@@ -588,3 +596,19 @@ checks the page's reasons). Left open: `request.formData()` still buffers the wh
 the worker before the cap check; whether a 20 GB share survives that is a V17 device check.
 `shareMost` must match `MOST` (V16 changes both). Lead reran share_in and preview in both browsers
 after a rebuild, all good; ship check 827 Blood, 117 suites.
+
+2027-01-01 · V22 DONE, V23 DONE · plan-vault-video-V23, Opus lead. The owner authorized a test bucket and
+experiments. Lead created org bucket `billding-vault-v23-test` (Tigris, not attached to the app;
+credentials kept in a private file outside the repository, never printed). Applied V21's rule there
+with `tools/bucket-cors.mjs`. Server-side part copies built the 20 GB shape without uploading it:
+2,385 × 8 MiB = 20,006,830,080 bytes. ListParts 3 pages (1,000/1,000/385) at 0.8–1.0 s each, 2.6 s;
+CompleteMultipartUpload 1.8 s (V19 allows 20 s a page and 120 s). Range read at 4 GiB + 12,345:
+206, exact Content-Range, right bytes. Abort left no uploads. From Chromium at `vault.localhost:8090`:
+signed range read 206 with Content-Range and Accept-Ranges readable; above 4 GiB 206; a 1 s link
+refused (403) after 3 s; V10 saved two 8 MiB slices + 17 bytes into OPFS in 2.9 s with progress at
+each slice, V09 then `ready` and byte-identical; no host asked but Tigris. Fly's proxy closes a
+connection idle for 60 s (not configurable), so V19's 180 s worst case can't pass it; measured finish
+≈4.4 s, and a finish cut at 60 s retries into V19's lost-reply path and publishes once. Accepted, no
+change. Cost: ~2.4k requests and 20 GB stored under an hour. Everything deleted, bucket destroyed,
+local credentials removed. The key had Tigris default permissions and may outlive the bucket: owner
+to revoke it in `fly storage dashboard --org personal`. Production CORS is V24 (operator). V16 ready.
