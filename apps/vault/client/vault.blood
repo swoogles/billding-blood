@@ -325,11 +325,13 @@ pub fn why_of(status: u64, words: str) -> str {
     if status == 0 || status == 504 { OFFLINE } else if words.trim().is_empty() || words.len() > 200 { "That didn't work ($status). Try again." } else { words.trim() }
 }
 
-/// Why the share sheet's files weren't kept (web/parts/share-in.js): one was over the most an original may be, or the device has no room.
+/// Why the share sheet's files weren't kept (web/parts/share-in.js): one was over the most an original may be, the device has no room,
+/// or the share sheet couldn't carry one (Add can).
 pub fn refused_why(why: str) -> str {
     match why {
         "big" => "Not added: one is over ${MOST / 1000000000} GB, the most Vault keeps for an original. Nothing was kept.",
         "room" => "Not added: this device doesn't have room to keep them first. Nothing was kept.",
+        "carry" => "Not added: the share sheet can't carry a file this big here. Open Vault and use Add instead. Nothing was kept.",
         _ => "Not added: they couldn't be kept on this device. Nothing was kept.",
     }
 }

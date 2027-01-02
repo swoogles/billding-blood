@@ -95,6 +95,7 @@ run(async person => {
   // Each reason the page can be sent back with says so (both browsers).
   await refusal(p, 'big', 'Not added: one is over 20 GB')
   await refusal(p, 'room', "doesn't have room to keep them first")
+  await refusal(p, 'carry', "can't carry a file this big here. Open Vault and use Add")
   await refusal(p, 'failed', "couldn't be kept on this device")
 
   const w = await worker(p)
@@ -123,7 +124,7 @@ run(async person => {
     await until('it says why', has(p, "doesn't have room"))
     await until('its outcome is logged as room', () => logged('room'))
 
-    // A file that reads in empty, as Chromium's form data does for one past about 2.1 GB: refused as failed, and nothing is kept. The
+    // A file that reads in empty, as Chromium's form data does for one past about 2.1 GB: refused as carry, and nothing is kept. The
     // worker's form data is stood in for, and put back after.
     await w2.evaluate(() => {
       self.realFormData ??= Request.prototype.formData
@@ -134,11 +135,11 @@ run(async person => {
       }
     })
     const torn = await share(p, ['torn.png'])
-    check('a file that reads in empty is refused, and nothing is kept', torn.includes('shared=0&why=failed') && (await kept(p)) === '', { torn, kept: await kept(p) })
-    await until('its outcome is logged as failed', () => logged('failed'))
+    check('a file that reads in empty is refused as carry, and nothing is kept', torn.includes('shared=0&why=carry') && (await kept(p)) === '', { torn, kept: await kept(p) })
+    await until('its outcome is logged as carry', () => logged('carry'))
     await w2.evaluate(() => { Request.prototype.formData = self.realFormData })
     await p.goto(torn)
-    await until('it says why', has(p, "couldn't be kept on this device"))
+    await until('it says why', has(p, "can't carry a file this big here. Open Vault and use Add instead."))
 
     // A normal share is offered by name, and added.
     const normal = await share(p, ['shared-1.png', 'shared-2.png'])
@@ -190,4 +191,22 @@ run(async person => {
   await until('the lost share is reported once, as share-in-died', () => sql("SELECT times FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === '1', 30000)
   check('with its size, and an admin is told', sql("SELECT detail || ' ' || CASE WHEN told_at IS NOT NULL THEN 'told' ELSE 'not told' END FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === '123456 bytes told')
   check('and its marker is let go', (await reading(p)) === null)
+
+  // The same with no size (Chromium gives the worker no Content-Length): the report says "size unknown", not "0 bytes". Its row is
+  // cleared first, since one report a day is kept for each kind of breakage.
+  sql("DELETE FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'")
+  await p.evaluate(() => new Promise((done, failed) => {
+    const open = indexedDB.open('shared-in', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('files')
+    open.onsuccess = () => {
+      const db = open.result, t = db.transaction('files', 'readwrite')
+      t.objectStore('files').put({ at: Date.now() - 180_000, bytes: null }, 'reading')
+      t.oncomplete = () => { db.close(); done() }
+      t.onerror = () => failed(t.error)
+    }
+  }))
+  await p.goto(`${p.site}${HOME}`)
+  await until('the lost share with no size is reported once, as share-in-died', () => sql("SELECT times FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === '1', 30000)
+  check('with its size unknown, and an admin is told', sql("SELECT detail || ' ' || CASE WHEN told_at IS NOT NULL THEN 'told' ELSE 'not told' END FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === 'size unknown told')
+  check('and its marker is let go again', (await reading(p)) === null)
 }, 180_000)

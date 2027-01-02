@@ -3,9 +3,12 @@
 // `?shared=1` to offer them. Both workers have it: the canvas page's (web/sw.js) and a blood-web page's (web/blood-web/sw.js), so it
 // works at whichever is the app's main page, and at a blood-web page's own /next/ too. It answers before either looks at anything else.
 // Refused, not kept, when one is over the app's cap or the device has too little room to keep them: the page is opened at
-// `?shared=0&why=big` or `why=room` (`failed` when it couldn't be kept at all), which says why (apps/vault/client). Nothing is left
-// kept by a refusal. The cap is the app's `shareMost` in its app.json, put in for SHARE_MOST by tools/site.mjs and tools/blood_web.mjs.
-// While the share is read, `reading` in the same store holds { at, bytes }; the outcome is posted to /api/share-in for the server's log.
+// `?shared=0&why=big` or `why=room`. A file that came through empty (Chromium's form data does that past about 2.1 GB) is refused as
+// `carry`: the share sheet can't carry it, but the app's own Add can. `failed` is when nothing could be kept at all. The page says why
+// (apps/vault/client). Nothing is left kept by a refusal. The cap is the app's `shareMost` in its app.json, put in for SHARE_MOST by
+// tools/site.mjs and tools/blood_web.mjs.
+// While the share is read, `reading` in the same store holds { at, bytes }, bytes null when the size isn't known (Chromium gives the
+// worker no Content-Length); the outcome is posted to /api/share-in for the server's log.
 var SHARE_MOST = 'SHARE_MOST'
 const ROOM = 512 * 2 ** 20 // what's kept back for everything else, once they're kept
 const shareIn = () => new URL('share-in', self.registration.scope).pathname
@@ -38,13 +41,13 @@ const writeShared = async (key, value) => {
 const putShared = files => writeShared('in', files)
 // Holds `reading` ({ at, bytes }) while the share is read, until its outcome is known. The page finds one left behind (web/photos.js, lostShare).
 const READING = 'reading'
-// Reads the share and keeps it, or refuses it: gives what became of it, `kept`, `big`, `room` or `failed`.
+// Reads the share and keeps it, or refuses it: gives what became of it, `kept`, `big`, `room`, `carry` or `failed`.
 const keepFiles = async request => {
   const media = (await request.formData()).getAll('media'), files = media.filter(f => f instanceof File && f.size > 0)
   const bytes = files.reduce((n, f) => n + f.size, 0)
   let why = ''
-  // Chromium's form data has come through empty for a file past about 2.1 GB (and the worker died at 19 GB): such a share is refused, not kept without it.
-  if (media.some(f => f instanceof File && f.name && f.size === 0)) why = 'failed'
+  // Chromium's form data has come through empty for a file past about 2.1 GB (and the worker died at 19 GB): such a share is refused as `carry`, not kept without it.
+  if (media.some(f => f instanceof File && f.name && f.size === 0)) why = 'carry'
   else if (files.some(f => f.size > SHARE_MOST)) why = 'big'
   else if (!await roomFor(bytes)) why = 'room'
   if (why) {
@@ -60,10 +63,11 @@ const tellOutcome = (outcome, bytes, started) => fetch('/api/share-in', {
   body: JSON.stringify({ outcome, bytes, ms: Date.now() - started }),
 }).catch(() => {})
 const keepShared = async request => {
-  const started = Date.now(), bytes = Number(request.headers.get('content-length')) || 0
+  // No Content-Length is no size (null), not an empty share: Chromium doesn't give the worker one.
+  const started = Date.now(), length = request.headers.get('content-length'), bytes = length === null ? null : Number(length) || 0
   const outcome = await writeShared(READING, { at: started, bytes }).then(() => keepFiles(request)).catch(() => 'failed')
   await writeShared(READING, null).catch(() => {})
-  tellOutcome(outcome, bytes, started)
+  tellOutcome(outcome, bytes ?? 0, started)
   return Response.redirect(new URL(outcome === 'kept' ? '?shared=1' : `?shared=0&why=${outcome}`, self.registration.scope).href, 303)
 }
 self.addEventListener('fetch', e => {

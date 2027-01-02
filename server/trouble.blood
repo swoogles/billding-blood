@@ -16,7 +16,7 @@ priv fn broken_words(stage: str) -> Option<str> {
     }
 }
 
-/// What the share sheet did with what was shared (web/parts/share-in.js): `kept`, refused as `big` or `room`, or `failed`.
+/// What the share sheet did with what was shared (web/parts/share-in.js): `kept`, refused as `big`, `room` or `carry`, or `failed`.
 @derive(std.Json)
 priv struct ShareOutcome { outcome: str, bytes: u64 = 0, ms: u64 = 0 }
 

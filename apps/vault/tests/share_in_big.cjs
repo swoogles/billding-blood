@@ -153,8 +153,8 @@ async function lostShare(p, row) {
   await q.goto(q.site + HOME)
   const detail = `SELECT detail FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'`
   await until(`the lost ${row.gb} GB share is reported as share-in-died`, () => sql(detail) !== '', 30000)
-  // The worker's length comes from Content-Length, which Chromium doesn't send for a share: so the size given back is 0 bytes here.
-  check(`with its size (${sql(detail)})`, /^\d+ bytes$/.test(sql(detail)), sql(detail))
+  // The worker's length comes from Content-Length, which Chromium doesn't send for a share: so the size is unknown here, not 0 bytes.
+  check(`with its size unknown (${sql(detail)})`, sql(detail) === 'size unknown', sql(detail))
   await q.close()
 }
 
@@ -190,7 +190,7 @@ run(async person => {
       report(stubbed)
       if (stubbed.outcome === 'memory') break
     }
-    if (!['kept', 'big', 'room', 'failed', 'memory'].includes(real.outcome)) await lostShare(p, real)
+    if (!['kept', 'big', 'room', 'carry', 'failed', 'memory'].includes(real.outcome)) await lostShare(p, real)
   }
   const memory = table.find(r => r.outcome === 'memory')
   if (memory) console.log(`\nstopped at ${memory.gb} GB: the browser passed ${CAP / 1024 / 1024} GB of memory`)

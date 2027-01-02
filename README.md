@@ -409,7 +409,7 @@ Each upload's timing goes in `vault.upload_stats` (`migrations/vault/V8`): its s
 and to get tickets and send parts (`ticket_ms`, `put_ms`), how many times it was begun or resumed, and the browser's User-Agent, never a name. Its finish
 logs one `vault-upload` line (`fly logs | grep vault-upload`) with the size, speed and where the time went; a check over two minutes logs `vault-upload-slow-check`.
 To read the latest twenty: `SELECT bytes/1e9 AS gb, checked_ms/1000 AS check_s, extract(epoch FROM finished_at - began_at) AS total_s, sessions FROM vault.upload_stats ORDER BY began_at DESC LIMIT 20`.
-A share into Vault is logged as `share-in` (kept, `big`, `room` or `failed`), and one the worker stopped reading partway is reported as `share-in-died`, which tells an admin once a day.
+A share into Vault is logged as `share-in` (kept, `big`, `room`, `carry` or `failed`), and one the worker stopped reading partway is reported as `share-in-died` (its size "size unknown" when the worker had none), which tells an admin once a day.
 
 If something goes wrong: **"There isn't room"** means remove other saved copies or free space, then reopen the video.
 **"Couldn't access browser storage"** means a Private or Incognito window, or site data blocked for Vault. **"This browser
