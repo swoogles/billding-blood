@@ -60,11 +60,11 @@ Three costs in `sendParts` today:
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
 | U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
 | U3 | DONE | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | `PARALLEL = 4` lanes in `sendParts`; put_ms is now wall time with a PUT in flight |
-| U4 | OPEN | U3 | worker | upload-client,upload-server | - | Sign many parts per request |
+| U4 | CLAIMED | U3 | worker | upload-client,upload-server | haiku/plan-vault-upload-U4 | Haiku worker: batch links route and client prefetch |
 | U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
 | U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
-| U9 | CLAIMED | U2 | worker | save-client | haiku/plan-vault-upload-U9 | Haiku worker: PARALLEL 4 range GETs, save-stats |
+| U9 | DONE | U2 | worker | save-client | haiku/plan-vault-upload-U9 | `PARALLEL = 4` range reads, in-order commits, one link check before keeping; `vault-save` log line |
 | U10 | DONE | U7 | worker | share-in | haiku/plan-vault-upload-U10 | `why=carry` says to use Add; a died share with no Content-Length says size unknown |
 | U8 | OPEN | U6,U7,U10 | lead | docs | - | Publish measured numbers and watch production |
 
@@ -218,3 +218,13 @@ time a ticket was out with none: parallel stats aren't comparable to sums from b
 (peak concurrency, out-of-order answers, interruption resends only missing parts) in both browsers; multipart.cjs order-free;
 the stand-in bucket counts open PUTs. vault/ 20 suites good; worker's ship check READY (vault/save flaky under load). Known
 gap: a pause doesn't abort a ticket request in flight. U4 next.
+
+2027-01-02 · U3 landed a942546 v422, health 200. U9 REVIEW → DONE on landing · plan-vault-upload-U9 99d5f82 + de49772,
+Haiku, Opus review. `copyKept` keeps up to PARALLEL (4) range reads in flight on one link, writes, hashes and commits strictly
+in order (a contiguous prefix), shares one renewal among readers (a 403 renews only if its link is still current), and the first
+real failure wins over stops unless the person paused or cancelled. The first version kept a copy whose reads all went out before
+a revocation (`all.cjs vault/save` 3/3 red on the branch, 3/3 green on main); fixed by one renewal before `sink.finish`, so a
+revoked original ends `denied` (new media_transfer scene, shown to fail without it). Each finished kept save POSTs
+`/api/vault/save-stats` {bytes, seconds, slices, resumed}, logged as `vault-save` (e.g. "1000 MB in 80 s, 12.5 MB/s, 120 slices,
+resumed"), nothing stored; behind the unlock gate. media_transfer, local_media, vault/save, vault/replay twice in both browsers;
+vault_server; worker's ship check READY (838 Blood tests, 121 suites). U4 OPEN → CLAIMED from a942546, `claude-agent/haiku`.
