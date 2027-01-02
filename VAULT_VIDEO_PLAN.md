@@ -62,7 +62,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V12 | DONE | V08,V11,V07 | worker | vault-ui,vault-tests | plan-vault-video-V12 | Vault player nudge+keepOnStop+renewal; recipient /watch page (watch.js); V07 on. V both browsers. V13 next. |
 | V13 | DONE | V10,V12 | worker | vault-ui,vault-tests | plan-vault-video-V13 | apps/vault/public/keep.js in both viewers; V save both browsers. V14 owes: lock test, two-account scene, watch@webkit Load-failed flake. |
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
-| V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Keep in this browser is unsupported in production until V22 exposes Content-Range. |
+| V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Production range header exposure verified in V24. |
 | V16 | DONE | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | plan-vault-video-V16 | Originals up to 20,000,000,000 bytes: migration V5, shared vault.limits, single PUT ≤8 MiB. S M V passed. V17 next (human). |
 | V17 | OPEN | V16,V24 | human | devices | - | Physical device evidence |
 | V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
@@ -71,7 +71,7 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
 | V22 | DONE | V21 | human | bucket-ops | plan-vault-video-V23 | Owner authorized a controlled test bucket and experiments (2027-01-01). Production CORS moved to V24. |
 | V23 | DONE | V22,V19 | lead | bucket-verify | plan-vault-video-V23 | Tigris: 20 GB shape lists in 2.6 s, completes in 1.8 s; range, expiry, V10 save pass from the Vault origin. Bucket destroyed. V16 next. |
-| V24 | OPEN | V23 | human | bucket-ops | - | Apply the CORS rule in production |
+| V24 | DONE | V23 | human | bucket-ops | - | Approved and applied in production. Rule readback and Vault-origin responses verified. |
 
 ### V01 — Freeze the contracts
 Read `server/vault_shares.blood`, `server/vault.blood`, `server/gate.blood`, `server/auth.blood`,
@@ -224,7 +224,11 @@ Only the operator holds production's bucket credentials. With them in the enviro
 arguments or files), run `node tools/bucket-cors.mjs --bucket "$BUCKET_NAME"`; the managed rule's
 ExposeHeaders should go from [Content-Length, ETag] to add Content-Range and Accept-Ranges, and nothing
 else change. Then add `--apply "--confirm-bucket=$BUCKET_NAME"`. V23 proved the same rule on Tigris.
-Until then, Keep in this browser reports unsupported in production and offers Download.
+
+Applied with owner approval using the production app's storage connection. Readback confirmed only those
+two exposed headers changed. From the canonical Vault origin, both the GET preflight (200) and a ranged
+GET for a deliberately nonexistent key (404) exposed both headers. No video was read. V17 still needs
+physical-device confirmation of a successful save and replay.
 
 ### V17 — HUMAN: long playback and saving
 Record browser/OS, available space, transfer bytes and result per case on Pixel Chrome, iPhone Safari
