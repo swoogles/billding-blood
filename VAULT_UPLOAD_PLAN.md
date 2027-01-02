@@ -59,13 +59,13 @@ Three costs in `sendParts` today:
 |---|---|---|---|---|---|---|
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
 | U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
-| U3 | OPEN | U2 | worker | upload-client,upload-server | - | Send parts three or four at a time |
+| U3 | CLAIMED | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | Haiku worker: PARALLEL 4 PUTs in sendParts |
 | U4 | OPEN | U3 | worker | upload-client,upload-server | - | Sign many parts per request |
 | U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
 | U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
-| U9 | OPEN | U2 | worker | save-client | - | Read several ranges at once when saving |
-| U10 | OPEN | U7 | worker | share-in | - | Tell a share too big for the share sheet to use Add |
+| U9 | CLAIMED | U2 | worker | save-client | haiku/plan-vault-upload-U9 | Haiku worker: PARALLEL 4 range GETs, save-stats |
+| U10 | CLAIMED | U7 | worker | share-in | haiku/plan-vault-upload-U10 | Haiku worker: `carry` reason and size unknown |
 | U8 | OPEN | U6,U7,U10 | lead | docs | - | Publish measured numbers and watch production |
 
 ### U1 — Review and ship the telemetry branch
@@ -199,3 +199,7 @@ RSS); 19 GB the worker died (page crashed; share-in-died reported on next load).
 for a navigation form POST, so refusing before `formData()` is impossible. Fix: a named empty file is refused as `failed`,
 nothing kept; V case with stood-in empty form data. share_in Chromium 40 ok, WebKit 15 ok; worker's ship check READY. U10
 opened for a clearer reason and for the died report's "0 bytes".
+
+2027-01-02 · U2, U7 and the tracker landed one at a time: 095a1e1 v418, 4bbb2b4 v419, 7b11681 v420, health 200 (the batch
+stopped on `vault/save` alone, the load flake U1 saw; each passed by itself, 121 suites). U3 and U9 OPEN → CLAIMED from
+bc35860, U10 OPEN → CLAIMED from 7b11681, all `claude-agent/haiku`. Next: review each as it returns.
