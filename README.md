@@ -398,7 +398,9 @@ IndexedDB and Web Locks). Use a regular window in a current browser, including S
 
 Originals can be up to 20,000,000,000 bytes (`vault_limits`: `ORIGINAL_MOST`, shared by the server, the page and the share
 target; `migrations/vault/V5`). Anything over 8 MiB must go in 8 MiB parts, which resume; the server refuses a single PUT that
-big. A 20 GB video is 2,385 parts, and finishing one took under 5 s on Tigris. A saved copy lives in this origin's private
+big. A 20 GB video is 2,385 parts, and finishing one took under 5 s on Tigris. The page asks for their links up to 64 at a
+time (`POST …/uploads/{id}/parts`, each link good for 600 s, and one with under a minute left is asked for again); `POST …/parts/{number}`
+still gives one. A saved copy lives in this origin's private
 browser storage (OPFS) as one file per 8 MiB slice, joined when complete, so saving needs about twice the video's size free;
 the panel says how much. It isn't in Downloads or Files, and the browser may evict it under storage pressure. Saving resumes
 from the last whole slice after Pause, a dropped connection, a reload or an expired link, asking only for what's missing, one

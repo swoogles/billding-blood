@@ -99,6 +99,11 @@ async function browserResume() {
       if (path === '/uploads/test/resume') {
         return route.fulfill({ json: { id: 'test', part_size: PART_BYTES, received: [...received] } })
       }
+      // A batch of links, one for each part asked for (the server answers for them all, as it does).
+      if (path === '/uploads/test/parts' && req.method() === 'POST') {
+        const { parts } = req.postDataJSON()
+        return route.fulfill({ json: { links: parts.map(n => ({ n, url: `${origin}/bucket/${n}`, size: partSize(n) })) } })
+      }
       const ticket = /^\/uploads\/test\/parts\/(\d+)$/.exec(path)
       if (ticket) {
         return route.fulfill({ json: { url: `${origin}/bucket/${ticket[1]}`, size: partSize(Number(ticket[1])) } })

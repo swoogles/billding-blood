@@ -7,11 +7,18 @@ priv const VAULT_RESUME: u32 = 1512
 priv const VAULT_PART: u32 = 1513
 priv const VAULT_FINISH: u32 = 1514
 priv const VAULT_CANCEL: u32 = 1515
+priv const VAULT_PARTS: u32 = 1540
+
+// How long a part's link works: the page asks for another before it runs out (web/files.js refreshes one with a minute left).
+priv const VAULT_LINK_SECONDS: u64 = 600
+// The most parts one batch asks links for. A 20 GB original has 2,385, so about 38 batches at most.
+priv const VAULT_BATCH_MOST: u64 = 64
 
 fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/vault/uploads", VAULT_PENDING)?
     work(mut b, .Post, "/api/vault/uploads", VAULT_BEGIN)?
     work(mut b, .Post, "/api/vault/uploads/{id}/resume", VAULT_RESUME)?
+    work(mut b, .Post, "/api/vault/uploads/{id}/parts", VAULT_PARTS)?
     work(mut b, .Post, "/api/vault/uploads/{id}/parts/{number}", VAULT_PART)?
     work(mut b, .Post, "/api/vault/uploads/{id}/finish", VAULT_FINISH)?
     work(mut b, .Delete, "/api/vault/uploads/{id}", VAULT_CANCEL)?
@@ -31,10 +38,27 @@ struct VaultPending { id: str, name: str, kind: str, size: u64, part_size: u64 }
 priv struct VaultProgress { id: str, part_size: u64, received: Vec<u64> = [], complete: bool = false }
 @derive(std.Json)
 priv struct VaultSlice { url: str, size: u64 }
+@derive(std.Json)
+priv struct VaultBatchAsk { fingerprint: str, parts: Vec<u64> }
+@derive(std.Json)
+priv struct VaultBatchLink { n: u64, url: str, size: u64 }
+@derive(std.Json)
+priv struct VaultBatchLinks { links: Vec<VaultBatchLink> }
 
 fn vault_part_size(total: u64, chunk: u64, number: u64) -> u64 fails { Refusal } {
     if chunk == 0 || total == 0 || number == 0 || number > 1 + (total - 1) / chunk { fail asks("Invalid part number.") }
     std.num.min(chunk, total - (number - 1) * chunk)
+}
+
+// A batch asks for one to VAULT_BATCH_MOST parts, each a part this upload has, and none twice: a repeat is refused, not collapsed,
+// so the page never asks for one it didn't mean to.
+fn vault_batch_check(total: u64, chunk: u64, parts: [u64]) fails { Refusal } {
+    if parts.is_empty() || parts.len() > VAULT_BATCH_MOST { fail asks("Ask for 1 to 64 parts at a time.") }
+    let seen = Set.new<u64>()
+    for n in parts {
+        let _ = vault_part_size(total, chunk, n)?
+        if !seen.insert(n) { fail asks("Ask for each part once.") }
+    }
 }
 
 priv fn vault_begin(bucket: Bucket, who: str, file: VaultBegin) -> str
@@ -158,7 +182,19 @@ priv fn vault_continue(bucket: Bucket, req: http.Request, route: u32, who: str, 
     if route == VAULT_PART {
         let number = std.num.parse_u64(req.param(1) ?? "") ?? 0
         let size = vault_part_size(total, chunk, number)?
-        return http.Response.json(200, VaultSlice { url: bucket.part_link(key, upload, number, size, 600)?, size })
+        return http.Response.json(200, VaultSlice { url: bucket.part_link(key, upload, number, size, VAULT_LINK_SECONDS)?, size })
+    }
+    // A batch signs a link for each part it's given, and no more. It doesn't list the bucket, so it can't skip parts already
+    // received: the device asks only for the parts it still needs, from what /resume said and what it has sent.
+    if route == VAULT_PARTS {
+        let ask = sent<VaultBatchAsk>(req)?
+        vault_batch_check(total, chunk, ask.parts)?
+        let links: Vec<VaultBatchLink> = []
+        for n in ask.parts {
+            let size = vault_part_size(total, chunk, n)?
+            links.push(VaultBatchLink { n, url: bucket.part_link(key, upload, n, size, VAULT_LINK_SECONDS)?, size })
+        }
+        return http.Response.json(200, VaultBatchLinks { links })
     }
     // The row lock is held across ListParts and the completion, on purpose. A cancel (or the stale sweep) in between would
     // abort an upload that S3 is completing, so the cancel could answer 204 while the object still appears. Only this

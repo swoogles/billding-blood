@@ -33,6 +33,28 @@ test "twenty GB uses full part sizes past four GiB and stops at part 2385" {
     assert (try vault_part_size(total, chunk, 2386)).is_err()
 }
 
+test "a batch asks for one to sixty-four parts of the upload, each once" {
+    let chunk: u64 = 8388608
+    let total: u64 = 4000000000
+    let none: Vec<u64> = []
+    assert (try vault_batch_check(total, chunk, none)).is_err()
+    let one: Vec<u64> = [1]
+    assert (try vault_batch_check(total, chunk, one)).is_ok()
+    let most: Vec<u64> = []
+    for n in 1..=64 { most.push(n) }
+    assert (try vault_batch_check(total, chunk, most)).is_ok()
+    most.push(65)
+    assert (try vault_batch_check(total, chunk, most)).is_err()
+    let last: Vec<u64> = [477]
+    assert (try vault_batch_check(total, chunk, last)).is_ok()
+    let beyond: Vec<u64> = [478]
+    assert (try vault_batch_check(total, chunk, beyond)).is_err()
+    let zero: Vec<u64> = [0]
+    assert (try vault_batch_check(total, chunk, zero)).is_err()
+    let twice: Vec<u64> = [2, 2]
+    assert (try vault_batch_check(total, chunk, twice)).is_err()
+}
+
 // e2e/multipart.cjs gives ListParts real-size metadata without storing the video.
 test "twenty GB multipart completion against a simulated bucket" {
     provide { std.sys.Host, tls.Unaudited, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {

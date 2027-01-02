@@ -186,6 +186,9 @@ function patient(open, body, soFar, stop) {
 export const PART_BYTES = 8 * 1024 * 1024
 // How many parts are in flight at once. Each is counted only once its bucket PUT has answered 2xx.
 export const PARALLEL = 4
+// Links for parts come in batches of up to LINK_BATCH (server/vault_uploads.blood). A link the server signed lasts LINK_LIFE, and
+// one with under LINK_LEFT left is asked for again before it's used.
+export const LINK_BATCH = 64, LINK_LEFT = 60_000, LINK_LIFE = 600_000
 // A finish lists the parts (a page of 1,000 each, for 20 GB three) and completes the object: up to about 180 s on the
 // server (multipart.blood), so the device waits longer than that. Shorter, and it would retry while the server still works.
 export const FINISH_MS = 240_000
@@ -254,20 +257,45 @@ export async function sendParts(root, file, resume, show, state) {
     return !cancelled
   }
   const halted = () => passOver || paused || cancelled || !navigator.onLine
-  // Asks for part n's link, then PUTs it. True once the bucket has it, false when the pass was stopped before or while it went.
+  // The links the server signed, as n → { url, until }, and the parts still to send (the pass's missing ones, less those sent).
+  // One batch request is in flight at a time: it asks for the next LINK_BATCH wanted parts from the one a lane needs, so the
+  // lanes share it, and a video of a few thousand parts asks a few dozen times rather than once a part.
+  const links = new Map()
+  let batching = null, wanted = new Set()
+  const live = n => (links.get(n)?.until ?? 0) - Date.now() >= LINK_LEFT
+  const askBatch = (from, identity) => {
+    const batch = []
+    for (let n = from; n <= count && batch.length < LINK_BATCH; n++) if (wanted.has(n) && !live(n)) batch.push(n)
+    const asked = Date.now()
+    return request(`/${id}/parts`, { ...identity, parts: batch }).then(answer => {
+      for (const { n, url } of answer.links) links.set(n, { url, until: asked + LINK_LIFE })
+    }).finally(() => { batching = null })
+  }
+  // Part n's link, with time left: asks a batch for it if it has none. The time a lane waits here counts as a ticket out (ticket_ms).
+  const linkFor = async (n, identity) => {
+    for (let turn = 1; !live(n); turn++) {
+      if (turn > 3) throw new Error('No link for the part')
+      clock(() => asking++)
+      try { batching ??= askBatch(n, identity); await batching } finally { clock(() => asking--) }
+    }
+    return links.get(n)
+  }
+  // Sends part n with its link, then counts it. True once the bucket has it, false when the pass was stopped before or while it went.
+  // A 403 means the bucket took the link to be out of date: its link is dropped and a new one asked for, once.
   const sendPart = async (n, identity, sent) => {
-    clock(() => asking++)
-    let ticket
-    try { ticket = await request(`/${id}/parts/${n}`, identity) } finally { clock(() => asking--) }
-    if (halted()) return false
-    const part = new AbortController()
-    let status
-    sending.add(part)
-    clock(() => putting++)
-    try { status = await put(ticket.url, slice(n), 'application/octet-stream', () => {}, part.signal) } finally { clock(() => putting--); sending.delete(part) }
-    if (status >= 200 && status < 300) { failures = 0; timing.parts++; sent(n); return true }
-    if (part.signal.aborted) return false
-    throw new Error('Part interrupted')
+    for (let turn = 1; ; turn++) {
+      const link = await linkFor(n, identity)
+      if (halted()) return false
+      const part = new AbortController()
+      let status
+      sending.add(part)
+      clock(() => putting++)
+      try { status = await put(link.url, slice(n), 'application/octet-stream', () => {}, part.signal) } finally { clock(() => putting--); sending.delete(part) }
+      if (status >= 200 && status < 300) { failures = 0; timing.parts++; wanted.delete(n); links.delete(n); sent(n); return true }
+      if (part.signal.aborted) return false
+      if (status === 403 && turn === 1) { links.delete(n); continue }
+      throw new Error('Part interrupted')
+    }
   }
   // Sends the parts in `missing`, PARALLEL at a time. A part that fails aborts the others and throws, so the retry below runs once.
   // An interruption just ends the pass, and the loop asks /resume.
@@ -315,6 +343,7 @@ export async function sendParts(root, file, resume, show, state) {
           report()
           const missing = []
           for (let n = 1; n <= count; n++) if (!received.has(n)) missing.push(n)
+          wanted = new Set(missing)
           await pass(missing, identity, n => { bytes += slice(n).size; report() })
           if (bytes !== file.size || paused || cancelled) continue
           finishing = true

@@ -306,6 +306,33 @@ run(async person => {
   check('which the bucket is told to start, for both', uploads.size === started + 2)
   const beyond = await began(20000000001)
   check('one byte more is refused before any upload starts', beyond.status === 400 && uploads.size === started + 2, beyond.body)
+
+  // Batches (POST …/parts): up to 64 links at once, each for 600 s as the single route's are. Zero or 65 parts, a repeat, or a part
+  // the upload doesn't have are refused; a stranger's or a finished upload is refused as the single route refuses it. The bucket is
+  // never asked to list parts or start an upload for a batch.
+  const twentyFingerprint = fingerprint(Buffer.from('size-20000000000.webm'))
+  const askLinks = (who, id, parts, print = twentyFingerprint) => api(who, 'POST', `/api/vault/uploads/${id}/parts`, { fingerprint: print, parts })
+  const seq = n => Array.from({ length: n }, (_, i) => i + 1)
+  const batchStarted = uploads.size
+  const most = await askLinks(member, twenty.body.id, seq(64))
+  check('a batch of 64 parts gets 64 links, each the part it was asked for, in order', most.status === 200 && most.body.links.length === 64 &&
+    most.body.links.every((link, i) => link.n === i + 1 && link.size === 8388608 && link.url.includes(`partNumber=${i + 1}&`)), most.status)
+  check('each link lasts 600 s, as the single route\'s does', most.body.links.every(link => new URL(link.url).searchParams.get('X-Amz-Expires') === '600'))
+  const one = await api(member, 'POST', `/api/vault/uploads/${twenty.body.id}/parts/1`, { fingerprint: twentyFingerprint })
+  check('and the single route still gives its link for 600 s', one.status === 200 && new URL(one.body.url).searchParams.get('X-Amz-Expires') === '600')
+  const last = await askLinks(member, twenty.body.id, [2385])
+  check('the last of 2,385 parts is the short one', last.status === 200 && last.body.links[0].n === 2385 && last.body.links[0].size === 1558528, last.body)
+  check('zero parts, 65, a repeat, and one past the end are refused', (await askLinks(member, twenty.body.id, [])).status === 400 &&
+    (await askLinks(member, twenty.body.id, seq(65))).status === 400 && (await askLinks(member, twenty.body.id, [3, 3])).status === 400 &&
+    (await askLinks(member, twenty.body.id, [2386])).status === 400)
+  check('a batch with another file\'s fingerprint is refused', (await askLinks(member, twenty.body.id, [1], fingerprint(FILE))).status === 400)
+  check('no refused or answered batch starts an upload', uploads.size === batchStarted)
+  const stolen = await askLinks(other, twenty.body.id, [1])
+  const stolenSingle = await api(other, 'POST', `/api/vault/uploads/${twenty.body.id}/parts/1`, { fingerprint: twentyFingerprint })
+  check('a stranger gets no links for another\'s upload, refused as the single route refuses', stolen.status === stolenSingle.status && stolen.status !== 200 && !stolen.body?.links, { stolen: stolen.status, single: stolenSingle.status })
+  const done = await askLinks(member, multi, [1], fingerprint(FILE))
+  const doneSingle = await api(member, 'POST', `/api/vault/uploads/${multi}/parts/1`, { fingerprint: fingerprint(FILE) })
+  check('a finished upload gets no links, refused as the single route refuses it', done.status === doneSingle.status && done.status !== 200 && !done.body?.links, { done: done.status, single: doneSingle.status })
   check('and nothing of it is kept', sql(`SELECT count(*) FROM vault.uploads WHERE bytes = 20000000001`) === '0')
   // A single PUT is the whole file in one request: refused over 8 MiB, with the reason; accepted at it.
   const single = await member.api('POST', '/api/vault/items', { name: 'tall.webm', kind: 'video/webm', size: 8388609 })
