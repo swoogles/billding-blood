@@ -9,6 +9,8 @@ export const RESULTS = ['ready', 'paused', 'cancelled', 'denied', 'changed', 'qu
 // A link is renewed this long before its own expiry, so no slice starts on a link that runs out during it.
 const RENEW_BEFORE_MS = 15_000
 const RETRIES = 2
+// How many range reads of a kept save are in flight at once, on the one link. Slices are still written and recorded in order.
+export const PARALLEL = 4
 // What describe() answers when the person no longer has this original.
 const DENIED = [401, 403, 404, 410]
 
@@ -48,10 +50,11 @@ const outcome = err => {
 // Saves `d` (a save descriptor: account, item, version, bytes, url, seconds) to `target`. 'opfs' is a copy this browser
 // keeps and resumes. A file the person picked (anything with createWritable) can't keep partial bytes, so it runs to the
 // end without resuming: its writer leaves the file as it was until the save is whole. `renew()` returns a fresh descriptor
-// for the same original. `progress(done, total)` is awaited after each durable slice. Returns { result, pause, cancel }:
-// `result` resolves to one of RESULTS. Call again to resume.
-export function transfer(d, target, renew, progress, { prepare: open = prepare, retries = RETRIES } = {}) {
-  const ctl = { paused: false, cancelled: false, resumable: target === 'opfs', controller: new AbortController() }
+// for the same original. `progress(done, total)` is awaited after each durable slice. `saved({ bytes, seconds, slices,
+// resumed })` hears a kept save that is whole: what it moved in this session, and whether it began from a checkpoint.
+// Returns { result, pause, cancel }: `result` resolves to one of RESULTS. Call again to resume.
+export function transfer(d, target, renew, progress, { prepare: open = prepare, retries = RETRIES, saved } = {}) {
+  const ctl = { paused: false, cancelled: false, resumable: target === 'opfs', controller: new AbortController(), saved }
   const result = locked(d, target, renew, progress, ctl, open, retries)
   return {
     result,
@@ -91,6 +94,13 @@ async function renewed(link, d0) {
   link.expires = expiryOf(fresh)
 }
 
+// One renewal at a time for the whole save: a reader that needs a fresh link waits for the one in flight, not its own. A 403
+// names the link it came back on (`stale`), so a refusal on a link that has been replaced since is not renewed again.
+function renewing(link, d0, stale) {
+  if (stale !== undefined && link.d.url !== stale) return Promise.resolve()
+  return link.pending ??= renewed(link, d0).finally(() => { link.pending = null })
+}
+
 // The body of a 206 that should hold exactly `want` bytes, read into one buffer. Fewer is an interruption, which is retried;
 // more is not what was asked for, and is refused without being appended.
 async function readExactly(res, want) {
@@ -119,13 +129,14 @@ async function sliceBytes(link, d0, n, retries, ctl) {
   let interrupted = 0, refused = false
   for (;;) {
     if (ctl.controller.signal.aborted) throw new Stop()
-    if (Date.now() + RENEW_BEFORE_MS >= link.expires) await renewed(link, d0)
+    if (Date.now() + RENEW_BEFORE_MS >= link.expires) await renewing(link, d0)
+    const url = link.d.url
     try {
-      const res = await fetch(link.d.url, {
+      const res = await fetch(url, {
         headers: { Range: `bytes=${start}-${end}` }, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
         redirect: 'error', signal: ctl.controller.signal,
       })
-      if (res.status === 403 && !refused) { refused = true; await dropBody(res); await renewed(link, d0); continue }
+      if (res.status === 403 && !refused) { refused = true; await dropBody(res); await renewing(link, d0, url); continue }
       if (res.status === 404 || res.status === 410) { await dropBody(res); throw new Halt('denied') }
       if (res.status === 200 || res.status === 416) { await dropBody(res); throw new Halt('changed') }
       if (res.status !== 206) { await dropBody(res); throw new Error(`status ${res.status}`) }
@@ -142,8 +153,10 @@ async function sliceBytes(link, d0, n, retries, ctl) {
   }
 }
 
-// A copy this browser keeps: each slice is written and recorded before the next is asked for, and a stop keeps what's
-// durable. Denied, changed and cancelled saves discard the copy.
+// A copy this browser keeps. Up to PARALLEL slices are read at once on the one link, each checked as it arrives. They are
+// written and recorded strictly in order, so the copy recorded is always a whole prefix, and a stop keeps what's durable.
+// Denied, changed and cancelled saves discard the copy. The first real failure is the save's answer: it stops every read
+// still in flight, and those reads end as stops.
 async function copyKept(d, renew, progress, ctl, open, retries) {
   let sink
   try { sink = await open(d, 'opfs') } catch (err) {
@@ -155,15 +168,33 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
     throw err
   }
   const link = { d, renew, expires: expiryOf(d) }
-  let committed = false
+  const reads = new Map()
+  const began = performance.now()
+  let committed = false, failure = null, next = 0
+  const read = n => {
+    const pending = sliceBytes(link, d, n, retries, ctl).catch(err => {
+      if (!failure && !(err instanceof Stop) && !ctl.controller.signal.aborted) failure = err
+      ctl.controller.abort()
+      throw err
+    })
+    // Read in order below, so a failure of a later read is handled where it's reached, not as an unhandled rejection.
+    pending.catch(() => {})
+    reads.set(n, pending)
+  }
   try {
     let { done, digests } = await sink.checkpoint()
     committed = done > 0
-    for (let n = digests.length; n < slices(d.bytes); n++) {
-      if (ctl.cancelled) throw new Stop()
-      if (ctl.paused) throw new Stop()
+    const from = done, count = slices(d.bytes), first = digests.length
+    next = first
+    // Starts reads up to PARALLEL slices ahead of slice `n`, the one being written: at most PARALLEL are in flight.
+    const ahead = n => { while (next < count && next < n + PARALLEL) read(next++) }
+    ahead(first)
+    for (let n = first; n < count; n++) {
+      const bytes = await reads.get(n)
+      reads.delete(n)
+      ahead(n + 1)
+      if (ctl.controller.signal.aborted) throw new Stop()
       const { start, end } = span(n, d.bytes)
-      const bytes = await sliceBytes(link, d, n, retries, ctl)
       await sink.write(start, bytes)
       digests = [...digests, hex(await sha256(bytes))]
       done = end + 1
@@ -172,13 +203,17 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
       await progress?.(done, d.bytes)
     }
     const { state } = await sink.finish(await rootOfDigests(digests))
-    return state === 'ready' ? 'ready' : 'changed'
+    if (state !== 'ready') return 'changed'
+    ctl.saved?.({ bytes: d.bytes - from, seconds: (performance.now() - began) / 1000, slices: count - first, resumed: from > 0 })
+    return 'ready'
   } catch (err) {
-    if (err instanceof Stop) {
+    ctl.controller.abort()
+    const cause = failure ?? err
+    if (cause instanceof Stop) {
       if (ctl.cancelled) { await sink.abort().catch(() => {}); return 'cancelled' }
       return 'paused'
     }
-    const why = outcome(err)
+    const why = outcome(cause)
     // An empty record would misleadingly offer Remove. Keep verified progress for a later retry.
     if (why === 'denied' || why === 'changed' || (why === 'range-hidden' && !committed)) await sink.abort().catch(() => {})
     return why

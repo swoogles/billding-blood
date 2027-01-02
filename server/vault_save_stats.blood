@@ -1,0 +1,28 @@
+/// How long a kept save of a Vault video took, for the log: web/media-transfer.js reports it once the copy is whole. It's the
+/// size, the time, the slices and whether it resumed, and nothing else: never a name, an item, an owner or an address.
+/// Nothing is stored, so a report that's lost costs nothing.
+namespace billding
+
+/// What a save says of itself: the bytes it moved in this session, how long that took in seconds, its slices, and whether it
+/// began from a checkpoint.
+@derive(std.Json, Copy)
+pub struct VaultSaved { bytes: u64, seconds: f64, slices: u64, resumed: bool }
+
+/// A save longer than this is not a real one, and is refused rather than logged.
+priv const MAX_SAVE_SECONDS: f64 = 86400.0
+
+/// The log's line for a save: its size in MB, its time, its speed in tenths of MB/s, its slices, and whether it resumed.
+pub fn saved_line(bytes: u64, ms: u64, slices: u64, resumed: bool) -> str {
+    let tenths = bytes / (std.num.max(ms, 1) * 100)
+    let how = if resumed { "resumed" } else { "from the start" }
+    "${bytes / 1000000} MB in ${ms / 1000} s, ${tenths / 10}.${tenths % 10} MB/s, $slices slices, $how"
+}
+
+/// Logs a save's line and answers 204. A report with no time to divide by is refused.
+pub fn stats_saved(req: http.Request) -> http.Response needs { std.sys.Stdio } fails { Refusal } {
+    let saved = sent<VaultSaved>(req)?
+    if !(saved.seconds > 0.0 && saved.seconds <= MAX_SAVE_SECONDS) { fail Refusal { status: 400, why: "A save takes a positive time." } }
+    let ms = (saved.seconds * 1000.0).to_u64()
+    log("info", "vault-save", saved_line(saved.bytes, ms, saved.slices, saved.resumed), "")
+    http.Response.status(204)
+}

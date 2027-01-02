@@ -62,6 +62,7 @@ const VAULT_CLIP_DROP: u32 = 1518
 const VAULT_SECTIONS: u32 = 1533
 const VAULT_SAVE_SECTIONS: u32 = 1534
 const VAULT_ACCESS: u32 = 1535
+const VAULT_SAVE_STATS: u32 = 1539
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
@@ -88,6 +89,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Get, "/api/vault/items/{id}/sections", VAULT_SECTIONS)?
     work(mut b, .Put, "/api/vault/items/{id}/sections", VAULT_SAVE_SECTIONS)?
     work(mut b, .Get, "/api/vault/items/{id}/sharing", VAULT_ACCESS)?
+    work(mut b, .Post, "/api/vault/save-stats", VAULT_SAVE_STATS)?
     work(mut b, .Delete, "/api/vault/clips/{id}", VAULT_CLIP_DROP)?
     vault_upload_routes(mut b)?
     vault_share_routes(mut b)?
@@ -381,6 +383,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_sections(req, who, route == VAULT_SAVE_SECTIONS)?
     } else if route == VAULT_ACCESS {
         vault_access(req.param(0) ?? "")?
+    } else if route == VAULT_SAVE_STATS {
+        stats_saved(req)?
     } else if route == VAULT_CLIP_DROP {
         vault_clip_drop(req.param(0) ?? "", who)?
     } else if route == VAULT_MEDIA {

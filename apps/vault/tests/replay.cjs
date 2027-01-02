@@ -127,17 +127,18 @@ run(async person => {
   })
 
   // An interrupted save, retried: the second slice is cut off a megabyte in. The retry asks for that slice again and nothing before
-  // it, since the first slice is kept; the bytes are the two slices plus the part cut off, each counted once.
+  // it, since the first slice is kept; the bytes are the two slices plus the part cut off, each counted once. Slices are read
+  // several at a time, so the order of the asks is not fixed: each slice's count is.
   resetBucketStats(KEY(BIG))
   hold.interruptAfter.set(KEY(BIG), 1024 * 1024)
-  hold.interruptOn.set(KEY(BIG), 2)
+  hold.interruptOn.set(KEY(BIG), `bytes=${PART}-${2 * PART - 1}`)
   await tile(q, 'long.webm')
   await until('its choices come up', () => choice(q, 'Keep in this browser').isVisible(), LONG)
   await choice(q, 'Keep in this browser').click()
   await until('kept, after the retry', async () => (await film(q))?.local, LONG * 4)
-  const s = bucketStats(KEY(BIG)), [first, second, again, last] = s.ranges
-  check('the cut-off slice is asked for again, and nothing before it', s.ranges.length === 4 && first === `bytes=0-${PART - 1}` &&
-    second === `bytes=${PART}-${2 * PART - 1}` && again === second && last === `bytes=${2 * PART}-${BIG_SIZE - 1}`, s.ranges)
+  const s = bucketStats(KEY(BIG)), asked = r => s.ranges.filter(x => x === r).length
+  check('the cut-off slice is asked for again, and nothing before it', s.ranges.length === 4 && asked(`bytes=0-${PART - 1}`) === 1 &&
+    asked(`bytes=${PART}-${2 * PART - 1}`) === 2 && asked(`bytes=${2 * PART}-${BIG_SIZE - 1}`) === 1, s.ranges)
   check('the bytes are two slices and the cut-off part, each counted once', s.interrupted === 1 && s.bytes === 2 * PART + 1024 * 1024 + 17, s)
   check('and the whole of it is kept', !hold.interruptAfter.has(KEY(BIG)) && JSON.stringify(await kept(q)) === '{"files":2,"records":2}', await kept(q))
   await removeCopy(q)

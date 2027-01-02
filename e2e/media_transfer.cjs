@@ -53,6 +53,24 @@ function fakeRanges({ total, shift = 0 }) {
     return new Response(new Uint8Array(Number(last) - Number(first) + 1), { status: 206, headers: { 'Content-Range': \`bytes \${s}-\${e}/\${total ?? BIG}\` } })
   }
 }
+// Range reads by slice number, in this page only: \`late[n]\` holds slice n's read back that many ms, then \`cut[n]\` (if set) fails
+// it once, and \`peak\` is the most reads in flight at once. A held read is sent after the wait, so a hook that runs meanwhile
+// reaches it. The bucket sees each read as it's sent.
+window.late = {}, window.cut = {}, window.peak = 0
+let reading = 0
+const sendRead = window.fetch
+window.fetch = async (url, init) => {
+  const m = /^bytes=(\\d+)-/.exec(init?.headers?.Range ?? '')
+  if (!m) return sendRead(url, init)
+  const n = Math.round(Number(m[1]) / PART)
+  reading++
+  window.peak = Math.max(window.peak, reading)
+  try {
+    if (window.late[n]) await new Promise(r => setTimeout(r, window.late[n]))
+    if (window.cut[n]) { delete window.cut[n]; throw new TypeError('interrupted') }
+    return await sendRead(url, init)
+  } finally { reading-- }
+}
 // Starts a save and returns its result. \`cancelFirst\` cancels before the first slice; \`fake\` runs against the fake sink.
 window.start = async ({ target = 'opfs', retries, fake, cancelFirst = false } = {}) => {
   const d = fake ? { account: 'acct-big', item: 'big-1', version: 'v1:big-1', bytes: BIG, url: 'https://fake.invalid/big', seconds: 300 } : await window.renew()
@@ -128,13 +146,15 @@ function reset() {
   hold.signedAfter = 0
   hold.hideContentRange.clear()
   hold.interruptAfter.clear()
+  hold.interruptOn.clear()
   hook = null
   ticks.length = 0
   strays.length = 0
 }
 const quiet = (what, p) => check(`${what}: nothing went over the network but the signed link`, strays.length === 0, strays.slice(0, 3))
-// The bucket's count for one object, as the scene reads it.
-const counted = key => bucketStats(key)
+// The bucket's count for one object, as the scene reads it. Ranges are sorted by their start: reads in flight arrive in any order.
+const byStart = (a, b) => Number(/=(\d+)/.exec(a)?.[1]) - Number(/=(\d+)/.exec(b)?.[1])
+const counted = key => { const s = bucketStats(key); return { ...s, ranges: [...s.ranges].sort(byStart) } }
 
 // Modules the tests load, kept as files: media-transfer.js must name only its one fetch of the signed link.
 function staticChecks() {
@@ -172,11 +192,13 @@ run(async person => {
     reset()
     const p = await fresh()
     const big = 2n ** 32n, P = BigInt(PART), S = big + 2n * P + 17n
+    // Reads run in parallel, so their order is not the slices'; the writes and commits are, and each read is asked for once.
     const want = [
-      ['range', `bytes=${big}-${big + P - 1n}`], ['write', Number(big), PART], ['commit', Number(big + P), 513],
-      ['range', `bytes=${big + P}-${big + 2n * P - 1n}`], ['write', Number(big + P), PART], ['commit', Number(big + 2n * P), 514],
-      ['range', `bytes=${big + 2n * P}-${S - 1n}`], ['write', Number(big + 2n * P), 17], ['commit', Number(S), 515], ['finish'],
+      ['write', Number(big), PART], ['commit', Number(big + P), 513],
+      ['write', Number(big + P), PART], ['commit', Number(big + 2n * P), 514],
+      ['write', Number(big + 2n * P), 17], ['commit', Number(S), 515], ['finish'],
     ]
+    const wanted = [`bytes=${big}-${big + P - 1n}`, `bytes=${big + P}-${big + 2n * P - 1n}`, `bytes=${big + 2n * P}-${S - 1n}`]
     const math = await p.evaluate(P => {
       const G4 = 2 ** 32, S = G4 + 2 * P + 17
       return {
@@ -190,11 +212,15 @@ run(async person => {
     check('Content-Range above 4 GiB matches exactly, and a total one off or unsafe does not', math.ok && !math.off && !math.unsafe, math)
     const result = await p.evaluate(() => window.start({ fake: { total: null, shift: 0 } }))
     const log = await p.evaluate(() => window.fakeLog)
-    check('a save above 4 GiB asks for exact ranges and writes and commits exact offsets', result === 'ready' && JSON.stringify(log) === JSON.stringify(want), { result, log: log.slice(0, 4) })
+    const reads = log.filter(e => e[0] === 'range').map(e => e[1]).sort()
+    const kept = log.filter(e => e[0] !== 'range')
+    check('a save above 4 GiB asks for exact ranges, each once, and writes and commits exact offsets in order',
+      result === 'ready' && JSON.stringify(reads) === JSON.stringify([...wanted].sort()) && JSON.stringify(kept) === JSON.stringify(want), { result, reads, kept: kept.slice(0, 4) })
     await p.evaluate(() => { window.fakeLog.length = 0 })
     const wrongTotal = await p.evaluate(total => window.start({ fake: { total, shift: 0 } }), 2 ** 32 + 2 * PART + 22)
     const afterTotal = await p.evaluate(() => window.fakeLog.map(e => e[0]))
-    check('a 206 whose total is one off is refused as changed, with nothing written and the sink discarded', wrongTotal === 'changed' && JSON.stringify(afterTotal) === '["range","abort"]', { wrongTotal, afterTotal })
+    check('a 206 whose total is one off is refused as changed, with nothing written and the sink discarded',
+      wrongTotal === 'changed' && !afterTotal.includes('write') && afterTotal.at(-1) === 'abort', { wrongTotal, afterTotal })
     await p.evaluate(() => { window.fakeLog.length = 0 })
     const shifted = await p.evaluate(() => window.start({ fake: { total: null, shift: 1 } }))
     const afterShift = await p.evaluate(() => window.fakeLog.map(e => e[0]))
@@ -238,7 +264,10 @@ run(async person => {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
-    hook = done => { if (done === PART) hold.interruptAfter.set(f.key, 1000) }
+    // The bucket cuts slice 1's body short. Slice 1 is sent a little late, so slice 0 is written and kept before it fails.
+    hold.interruptAfter.set(f.key, 1000)
+    hold.interruptOn.set(f.key, rangeOf(1))
+    await p.evaluate(() => { window.late[1] = 400 })
     const first = await p.evaluate(() => window.start({ retries: 0 }))
     const partial = await st(p)
     check('an interrupted slice stops the save as failed, keeping the slice that was durable', first === 'failed' && partial.state === 'partial' && partial.done === PART, { first, partial })
@@ -255,17 +284,61 @@ run(async person => {
     await p.context().close()
   }
 
+  // ---- Several reads in flight: the first slice is held back, so the later two complete first. The copy still commits in order,
+  // and each slice is asked for once.
+  {
+    reset()
+    const f = await item(vaultSite)
+    const p = await fresh()
+    await p.evaluate(() => { window.late[0] = 1500 })
+    resetBucketStats(f.key)
+    const result = await p.evaluate(() => window.start())
+    const arrivals = bucketStats(f.key).ranges
+    check('the first slice reached the bucket last', arrivals.at(-1) === rangeOf(0), arrivals)
+    check('a save with its first slice held back is ready', result === 'ready', result)
+    check('progress advances as a prefix, in slice order, even though later slices arrived first',
+      JSON.stringify(ticks) === JSON.stringify([PART, 2 * PART, SIZE]) && arrivals.at(-1) === rangeOf(0), { ticks, arrivals })
+    check('several reads were in flight at once, and never more than PARALLEL', (await p.evaluate(() => window.peak)) >= 2 && (await p.evaluate(() => window.peak)) <= await p.evaluate(() => MT.PARALLEL))
+    check('each slice was asked for once, and the copy is whole', JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 3, ranges: [rangeOf(0), rangeOf(1), rangeOf(2)], bytes: SIZE }) &&
+      (await st(p)).sha === sha(f.bytes), counted(f.key))
+    quiet('out of order', p)
+    await p.context().close()
+  }
+
+  // ---- An interruption with several reads in flight: the slice before it is kept, the later ones are not, and a resume
+  // after a reload asks only for the slices still missing.
+  {
+    reset()
+    const f = await item(vaultSite)
+    const p = await fresh()
+    // Slice 1 fails a little after slice 0 has been written; the later slice in flight is stopped, and is not kept.
+    await p.evaluate(() => { window.late[1] = 400; window.cut[1] = true })
+    const first = await p.evaluate(() => window.start({ retries: 0 }))
+    const partial = await st(p)
+    check('a read that fails with others in flight stops the save as failed, keeping the slices before it', first === 'failed' && partial.state === 'partial' && partial.done === PART, { first, partial })
+    await p.reload()
+    await p.waitForFunction(() => window.ready === true)
+    resetBucketStats(f.key)
+    const second = await p.evaluate(() => window.start())
+    check('after a reload the save asks only for the two slices not kept', second === 'ready' && JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 2, ranges: [rangeOf(1), rangeOf(2)], bytes: PART + 17 }), { second, stats: counted(f.key) })
+    check('the copy finished after the reload matches the original', (await st(p)).sha === sha(f.bytes))
+    quiet('an interruption with reads in flight', p)
+    await p.context().close()
+  }
+
   // ---- Expiry mid-save: the link runs out, the bucket refuses it once, and the save renews and goes on.
   {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
+    // The reads in flight after slice 0 were sent on the old link, and arrive once it has run out: each is refused once.
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = done => { if (done === PART) expireNow() }
     resetBucketStats(f.key)
     const result = await p.evaluate(() => window.start())
     check('a link that expires mid-save renews and the save is ready', result === 'ready', result)
-    check('the refused request counts as expired, then the renewed one carries on',
-      JSON.stringify(counted(f.key)) === JSON.stringify({ requests: 4, ranges: [rangeOf(0), rangeOf(1), rangeOf(1), rangeOf(2)], bytes: SIZE, interrupted: 0, expired: 1 }), counted(f.key))
+    check('each refused read counts as expired, then its renewed one carries on',
+      JSON.stringify(counted(f.key)) === JSON.stringify({ requests: 5, ranges: [rangeOf(0), rangeOf(1), rangeOf(1), rangeOf(2), rangeOf(2)], bytes: SIZE, interrupted: 0, expired: 2 }), counted(f.key))
     const got = await st(p)
     check('the copy after renewal matches the original', got.state === 'ready' && got.sha === sha(f.bytes), got)
     quiet('an expired link', p)
@@ -281,9 +354,9 @@ run(async person => {
     resetBucketStats(f.key)
     linkCalls = 0
     const result = await p.evaluate(() => window.start())
-    check('a link that lasts 5 s is renewed before each slice, and the save is ready', result === 'ready', result)
-    check('no slice is refused, and the renewals are one at the start and one before each slice',
-      JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 3, ranges: [rangeOf(0), rangeOf(1), rangeOf(2)], bytes: SIZE }) && linkCalls === 4, { stats: counted(f.key), linkCalls })
+    check('a link that lasts 5 s is renewed before its reads, and the save is ready', result === 'ready', result)
+    check('no read is refused, and one renewal serves all the reads started together',
+      JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 3, ranges: [rangeOf(0), rangeOf(1), rangeOf(2)], bytes: SIZE }) && linkCalls === 2, { stats: counted(f.key), linkCalls })
     quiet('a short link', p)
     await p.context().close()
   }
@@ -293,11 +366,13 @@ run(async person => {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = done => { if (done === PART) { revoke(f); expireNow() } }
     resetBucketStats(f.key)
     const result = await p.evaluate(() => window.start())
     check('a revoked share stops the save as denied', result === 'denied', result)
-    check('it asks for no slice after the refused renewal', counted(f.key).requests === 2 && counted(f.key).expired === 1, counted(f.key))
+    check('the reads in flight are refused once each, and none is asked for again after the refused renewal',
+      counted(f.key).requests === 3 && counted(f.key).expired === 2, counted(f.key))
     check('and keeps nothing: no copy and no record', (await st(p)).state === 'missing' && (await copies(p)).length === 0, { st: await st(p), copies: await copies(p) })
     quiet('a revoked share', p)
     await p.context().close()
@@ -317,11 +392,12 @@ run(async person => {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = done => { if (done === PART) held.set(f.key, { type: MIME, bytes: f.bytes.subarray(0, PART) }) }
     resetBucketStats(f.key)
     const result = await p.evaluate(() => window.start())
     check('a range past the end of a shrunken original (416) is refused as changed, and discarded', result === 'changed' && (await copies(p)).length === 0 && (await st(p)).state === 'missing', { result })
-    check('the 416 was the only request after the first slice', JSON.stringify(counted(f.key).ranges) === JSON.stringify([rangeOf(0), rangeOf(1)]), counted(f.key))
+    check('the reads after the first slice were answered 416, and nothing was asked for twice', JSON.stringify(counted(f.key).ranges) === JSON.stringify([rangeOf(0), rangeOf(1), rangeOf(2)]), counted(f.key))
     quiet('a shrunken original', p)
     await p.context().close()
   }
@@ -329,6 +405,7 @@ run(async person => {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = done => { if (done === PART) held.set(f.key, { type: MIME, bytes: randomBytes(SIZE + 1) }) }
     const result = await p.evaluate(() => window.start())
     check('a changed total (one byte more) is refused as changed, and discarded', result === 'changed' && (await copies(p)).length === 0, { result })
@@ -339,6 +416,7 @@ run(async person => {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = done => { if (done === PART) { f.version = 'v1:other'; expireNow() } }
     const result = await p.evaluate(() => window.start())
     check('a changed version on renewal is refused as changed, and discarded', result === 'changed' && (await copies(p)).length === 0, { result })
@@ -431,13 +509,15 @@ run(async person => {
     const p = await fresh()
     hold.hideContentRange.add(f.key)
     const result = await p.evaluate(() => window.start())
-    check('without a readable Content-Range a save identifies the missing header and keeps no bytes', result === 'range-hidden' && (await copies(p)).length === 0 && counted(f.key).requests === 1, { result, stats: counted(f.key) })
+    check('without a readable Content-Range a save identifies the missing header and keeps no bytes', result === 'range-hidden' && (await copies(p)).length === 0 && counted(f.key).requests >= 1 && counted(f.key).requests <= 3, { result, stats: counted(f.key) })
     hold.hideContentRange.delete(f.key)
+    await p.evaluate(() => { window.late[1] = 400; window.late[2] = 400 })
     hook = async done => { if (done === PART) hold.hideContentRange.add(f.key) }
     const interrupted = await p.evaluate(() => window.start())
     check('a hidden header later leaves the first verified slice intact', interrupted === 'range-hidden' && (await st(p)).done === PART)
     hook = null
     hold.hideContentRange.delete(f.key)
+    await p.evaluate(() => { window.late = {} })
     resetBucketStats(f.key)
     const retried = await p.evaluate(() => window.start())
     check('after the server fix the same browser downloads only the missing slices', retried === 'ready' &&

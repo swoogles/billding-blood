@@ -1,0 +1,15 @@
+namespace billding
+
+test "a save's line says size, time, speed in tenths of MB/s, slices and whether it resumed" {
+    assert saved_line(1000000000, 80000, 120, true) == "1000 MB in 80 s, 12.5 MB/s, 120 slices, resumed"
+    assert saved_line(500000, 1000, 1, false) == "0 MB in 1 s, 0.5 MB/s, 1 slices, from the start"
+}
+
+test "a save with no time has no divide by zero" {
+    assert saved_line(1000000, 0, 1, true) == "1 MB in 0 s, 1000.0 MB/s, 1 slices, resumed"
+}
+
+test "a report decodes into its four fields" {
+    let got = (try std.json.decode<VaultSaved>("{\"bytes\":5,\"seconds\":2.5,\"slices\":1,\"resumed\":true}")).ok() ?? VaultSaved { bytes: 0, seconds: 0.0, slices: 0, resumed: false }
+    assert got.bytes == 5 && got.seconds == 2.5 && got.slices == 1 && got.resumed
+}

@@ -20,6 +20,11 @@ async function describe(base, use = '') {
   return r.json()
 }
 const same = (a, b) => ['account', 'item', 'version', 'bytes'].every(k => a[k] === b[k])
+// How a kept save went: its size, time, slices and whether it resumed. Nothing names the video. A report that doesn't arrive
+// changes nothing the person sees.
+function reportSave(stats) {
+  fetch('/api/vault/save-stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(stats), cache: 'no-store', keepalive: true }).catch(() => {})
+}
 
 export function keeping({ player, ended, changed = () => {}, dismissed = () => {} }) {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
@@ -143,7 +148,7 @@ export function keeping({ player, ended, changed = () => {}, dismissed = () => {
           if (cur !== c) return
           bar.value = done
           status.textContent = `Saving ${size(done)} of ${size(total)}…`
-        })
+        }, { saved: reportSave })
         draw(c, 'Saving…', 'Pause', () => c.run?.pause())
         const result = await c.run.result
         c.run = null

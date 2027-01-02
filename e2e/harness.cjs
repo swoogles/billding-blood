@@ -220,9 +220,10 @@ const keeper = http.createServer((q, r) => {
     }
     // A ranged read can be held half way as a whole file is (above): its 206 and Content-Range go out first.
     if (q.method === 'GET' && range && hold.halfway && key.includes(hold.halfway)) return giveHalfway(r, body, hold.halfway, write, end, status)
-    // `interruptOn` (optional) says which ranged GET since the last reset is cut: 2 is the second slice of a save.
+    // `interruptOn` (optional) says which ranged GET is cut: a number is the nth ranged GET since the last reset (2 is the second
+    // slice of a save), and a Range header, as `bytes=0-99`, is that read whichever arrives first.
     const cut = hold.interruptAfter.get(key), on = hold.interruptOn.get(key)
-    if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length && (on === undefined || count.ranges.length === on)) {
+    if (q.method === 'GET' && Number.isSafeInteger(cut) && cut > 0 && cut < body.length && (on === undefined || on === q.headers.range || count.ranges.length === on)) {
       hold.interruptAfter.delete(key)
       hold.interruptOn.delete(key)
       r.setHeader('content-length', body.length)

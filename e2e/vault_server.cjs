@@ -269,6 +269,14 @@ run(async person => {
   check('a finish sent again changes nothing and logs nothing', (await api(member, 'POST', `/api/vault/uploads/${timed}/finish`, { fingerprint: fingerprint(FILE), timing })).status === 204 &&
     lines() === linesBefore + 1)
 
+  // A kept save reports how it went (web/media-transfer.js): one `vault-save` line with its size and speed, and nothing stored.
+  const saves = () => serverLog().split('\n').filter(l => l.includes('"stage":"vault-save"')).length
+  const savesBefore = saves()
+  const report = { bytes: 1000000000, seconds: 80, slices: 120, resumed: true }
+  check('a save report is accepted, and logged with its size, speed, slices and resume', (await api(member, 'POST', '/api/vault/save-stats', report)).status === 204 &&
+    serverLog().includes('1000 MB in 80 s, 12.5 MB/s, 120 slices, resumed') && saves() === savesBefore + 1)
+  check('a save report with no time is refused, and logs nothing', (await api(member, 'POST', '/api/vault/save-stats', { ...report, seconds: 0 })).status === 400 && saves() === savesBefore + 1)
+
   // Sizes. An original is one byte to 20 GB, kept full size (vault.limits, V5 of the vault migrations). A pending upload begun
   // under the old 4 GB check resumes and finishes after the migration. Nothing here moves bytes: the stand-in bucket holds none.
   // Each begins its own upload: a fingerprint is one upload per owner, so the sizes here are told apart by their name.
