@@ -1,2 +1,3 @@
 # One resumable tracker per line, highest priority first. Task state lives in each tracker.
 VAULT_VIDEO_PLAN.md
+VAULT_UPLOAD_PLAN.md
