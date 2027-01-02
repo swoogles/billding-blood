@@ -81,9 +81,15 @@ function multipart(q, r, key, given, say) {
   const id = given.get('uploadId'), upload = uploads.get(id)
   if (!upload || upload.key !== key) return say(404)
   const { parts, type } = upload
+  if (q.method === 'PUT') {
+    // Open from arrival until the reply (or the client leaves), so `partTraffic` says how many are in flight at once.
+    partTraffic.open++
+    partTraffic.peak = Math.max(partTraffic.peak, partTraffic.open)
+    r.once('close', () => partTraffic.open--)
+  }
   if (q.method === 'PUT' && hold.part?.(Number(given.get('partNumber')))) {
-    // Leave the connection open mid-part until the client interrupts it.
-    q.once('data', () => q.pause())
+    // Leave the reply unsent until the client interrupts it. The body is read, so the client leaving closes the response (a paused body doesn't see that).
+    q.resume()
     return
   }
   if (q.method === 'DELETE') { uploads.delete(id); return say(204) }
@@ -104,9 +110,14 @@ function multipart(q, r, key, given, say) {
       parts.set(n, { bytes, tag })
       // Storage committed the bytes but a gateway lost its upstream response.
       if (hold.loseReply === n) { hold.loseReply = 0; return say(502) }
-      r.setHeader('ETag', `"${tag}"`)
-      r.setHeader('access-control-expose-headers', 'ETag')
-      return say(200)
+      // `lag` answers a part late, so parts can finish out of order. `finished` is the order they were answered in.
+      setTimeout(() => {
+        partTraffic.finished.push(n)
+        r.setHeader('ETag', `"${tag}"`)
+        r.setHeader('access-control-expose-headers', 'ETag')
+        say(200)
+      }, hold.lag.get(n) ?? 0)
+      return
     }
     const manifest = bytes.toString().replaceAll('&quot;', '"')
     const entries = [...manifest.matchAll(/<Part><PartNumber>(\d+)<\/PartNumber><ETag>"([^"]+)"<\/ETag><\/Part>/g)]
@@ -121,10 +132,14 @@ function multipart(q, r, key, given, say) {
     late(200, '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
   })
 }
+// Multipart part PUTs in the stand-in bucket: how many are open now, the most at once (`peak`), and the order they were answered in (`finished`).
+const partTraffic = { open: 0, peak: 0, finished: [] }
 const hold = {
   slow: 0, refuse: 0, halfway: '', signedAfter: 0, ranges: 0,
   // How long a multipart completion waits before answering, once the object is made (ms).
   completeDelay: 0,
+  // How long a part's PUT waits before it's answered, by part number (ms), so that parts can finish out of order.
+  lag: new Map(),
   // Exact object keys: cut the next suitable GET after this many bytes, or leave Content-Range hidden from browser JS.
   interruptAfter: new Map(),
   interruptOn: new Map(),
@@ -378,4 +393,4 @@ async function oldSayings(domain, expect = true) {
   }
 }
 
-module.exports = { oldSayings, held, hold, keeper, bucketStats, resetBucketStats, uploads, mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }
+module.exports = { oldSayings, held, hold, keeper, bucketStats, resetBucketStats, uploads, partTraffic, mail, pushes, pushAt, run, up, down, stop, sql, nap, check, until, signOut, shot, ready, serverErrors, serverLog: () => log, HELP_DATA_KEY, DB, PORT, LONG }

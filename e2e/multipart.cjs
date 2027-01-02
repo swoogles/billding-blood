@@ -137,12 +137,13 @@ async function browserResume() {
     assert(result.finishMs >= 3 * 20_000 + 120_000, `finish waits ${result.finishMs} ms, less than the server's`)
     assert.deepEqual(result.slices.slice(0, LAST_PART),
       Array.from({ length: LAST_PART }, (_, i) => [i * PART_BYTES, (i + 1) * PART_BYTES]))
-    assert.deepEqual(writes, ['8388608000', '19998441472'])
-    assert.deepEqual(calls, [
-      'POST /uploads/test/resume', 'POST /uploads/test/parts/1001', 'PUT /bucket/1001',
-      'POST /uploads/test/resume', 'POST /uploads/test/parts/2385', 'PUT /bucket/2385',
-      'POST /uploads/test/finish',
-    ])
+    // Parts go PARALLEL at a time, so the two missing ones may reach the bucket in either order. Each is written once: a part
+    // that reached the bucket is never sent again, even when its reply was lost or it was aborted.
+    assert.deepEqual(writes.sort(), ['19998441472', '8388608000'])
+    assert.equal(calls[0], 'POST /uploads/test/resume')
+    assert.equal(calls.at(-1), 'POST /uploads/test/finish')
+    // The lost reply fails the pass, which retries once: a second resume asks what's missing before the finish.
+    assert(calls.filter(call => call === 'POST /uploads/test/resume').length >= 2, calls.join(', '))
     console.log('ok   browser slices beyond 4 GiB and skips a committed part after a lost reply')
   } finally { await browser.close() }
 }

@@ -184,6 +184,8 @@ function patient(open, body, soFar, stop) {
 
 // Hash one slice at a time. Only the 32-byte digests accumulate, even for a multi-GB video.
 export const PART_BYTES = 8 * 1024 * 1024
+// How many parts are in flight at once. Each is counted only once its bucket PUT has answered 2xx.
+export const PARALLEL = 4
 // A finish lists the parts (a page of 1,000 each, for 20 GB three) and completes the object: up to about 180 s on the
 // server (multipart.blood), so the device waits longer than that. Shorter, and it would retry while the server still works.
 export const FINISH_MS = 240_000
@@ -193,18 +195,34 @@ export function controlUpload(action) { control?.(action) }
 export async function sendParts(root, file, resume, show, state) {
   const count = Math.ceil(file.size / PART_BYTES)
   const slice = n => file.slice((n - 1) * PART_BYTES, n * PART_BYTES)
-  let id = resume, paused = false, cancelled = false, wake, sending, finishing = false
+  let id = resume, paused = false, cancelled = false, wake, passOver = false, finishing = false
   let percent = 0, failures = 0, retryOnReturn = false
+  // The PUTs in flight, each with its own controller, so an interruption or a failure can abort every one.
+  const sending = new Set()
   // What this session took, sent with begin, resume and finish so the server can log where the time goes (server/vault_upload_stats.blood).
-  // Waits for the user (paused, offline) are left out; the check and the parts are measured as they happen.
+  // Waits for the user (paused, offline) are left out; the check and the parts are measured as they happen. With PARALLEL parts going,
+  // put_ms is the wall-clock time at least one PUT was in flight, and ticket_ms the time a ticket was out with no PUT in flight: the
+  // time the tickets held sending up. `clock` counts it as it goes.
   const timing = { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+  let putting = 0, asking = 0, clocked = performance.now()
+  const clock = change => {
+    const now = performance.now()
+    if (putting) timing.put_ms += now - clocked
+    else if (asking) timing.ticket_ms += now - clocked
+    clocked = now
+    change?.()
+  }
   const checked = () => Math.round(timing.checked_ms)
-  const timed = () => ({ checked_ms: checked(), ticket_ms: Math.round(timing.ticket_ms), put_ms: Math.round(timing.put_ms), parts: timing.parts })
+  const timed = () => {
+    clock()
+    return { checked_ms: checked(), ticket_ms: Math.round(timing.ticket_ms), put_ms: Math.round(timing.put_ms), parts: timing.parts }
+  }
   const wait = ms => new Promise(resolve => {
     const timer = ms && setTimeout(resolve, ms)
     wake = () => { clearTimeout(timer); resolve() }
   })
-  const interrupt = () => { sending?.abort(); wake?.() }
+  // Ends the pass in progress: every PUT in flight is aborted and no more start. The loop then asks /resume, as after any interruption.
+  const interrupt = () => { passOver = true; for (const part of sending) part.abort(); wake?.() }
   const back = () => {
     if (document.hidden) return
     if (retryOnReturn) control('resume')
@@ -234,6 +252,35 @@ export async function sendParts(root, file, resume, show, state) {
       await wait()
     }
     return !cancelled
+  }
+  const halted = () => passOver || paused || cancelled || !navigator.onLine
+  // Asks for part n's link, then PUTs it. True once the bucket has it, false when the pass was stopped before or while it went.
+  const sendPart = async (n, identity, sent) => {
+    clock(() => asking++)
+    let ticket
+    try { ticket = await request(`/${id}/parts/${n}`, identity) } finally { clock(() => asking--) }
+    if (halted()) return false
+    const part = new AbortController()
+    let status
+    sending.add(part)
+    clock(() => putting++)
+    try { status = await put(ticket.url, slice(n), 'application/octet-stream', () => {}, part.signal) } finally { clock(() => putting--); sending.delete(part) }
+    if (status >= 200 && status < 300) { failures = 0; timing.parts++; sent(n); return true }
+    if (part.signal.aborted) return false
+    throw new Error('Part interrupted')
+  }
+  // Sends the parts in `missing`, PARALLEL at a time. A part that fails aborts the others and throws, so the retry below runs once.
+  // An interruption just ends the pass, and the loop asks /resume.
+  const pass = async (missing, identity, sent) => {
+    let next = 0, failed = null
+    passOver = false
+    const lane = async () => {
+      while (next < missing.length && !halted()) {
+        try { if (!await sendPart(missing[next++], identity, sent)) return } catch (error) { failed ??= error; interrupt(); return }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, missing.length) }, lane))
+    if (failed) throw failed
   }
   addEventListener('online', back)
   addEventListener('offline', interrupt)
@@ -266,24 +313,9 @@ export async function sendParts(root, file, resume, show, state) {
             show(`${percent}% saved`, percent)
           }
           report()
-          for (let n = 1; n <= count; n++) {
-            if (received.has(n)) continue
-            if (paused || cancelled || !navigator.onLine) break
-            const askedAt = performance.now()
-            const ticket = await request(`/${id}/parts/${n}`, identity)
-            timing.ticket_ms += performance.now() - askedAt
-            if (paused || cancelled || !navigator.onLine) break
-            sending = new AbortController()
-            const sentAt = performance.now()
-            const status = await put(ticket.url, slice(n), 'application/octet-stream', () => {}, sending.signal)
-            timing.put_ms += performance.now() - sentAt
-            if (sending.signal.aborted) break
-            if (status < 200 || status >= 300) throw new Error('Part interrupted')
-            failures = 0
-            timing.parts++
-            bytes += slice(n).size
-            report()
-          }
+          const missing = []
+          for (let n = 1; n <= count; n++) if (!received.has(n)) missing.push(n)
+          await pass(missing, identity, n => { bytes += slice(n).size; report() })
           if (bytes !== file.size || paused || cancelled) continue
           finishing = true
           state('')
