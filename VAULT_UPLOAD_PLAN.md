@@ -61,8 +61,8 @@ Three costs in `sendParts` today:
 | U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
 | U3 | DONE | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | `PARALLEL = 4` lanes in `sendParts`; put_ms is now wall time with a PUT in flight |
 | U4 | CLAIMED | U3 | worker | upload-client,upload-server | haiku/plan-vault-upload-U4 | Haiku worker: batch links route and client prefetch |
-| U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
-| U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
+| U5 | BLOCKED | U4,U8 | worker | upload-client,upload-server | - | Lead: not worth its risk at ~0.25% of upload time; reopen if U8 shows phone checks >5% of an upload |
+| U6 | OPEN | U4,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
 | U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
 | U9 | DONE | U2 | worker | save-client | haiku/plan-vault-upload-U9 | `PARALLEL = 4` range reads, in-order commits, one link check before keeping; `vault-save` log line |
 | U10 | DONE | U7 | worker | share-in | haiku/plan-vault-upload-U10 | `why=carry` says to use Add; a died share with no Content-Length says size unknown |
@@ -112,8 +112,17 @@ one, abort the other) and refuses finish without it. Resume after reload still n
 today. Lead reviews the identity rules before the worker starts; split this row if they aren't settled.
 S: provisional begin, duplicate detected at fingerprint time, finish refused without it. M, V pass.
 
+Lead decision (2027-01-02): BLOCKED. The identity rules are not settled cheaply: uploads are matched on
+`UNIQUE (owner, fingerprint)` (migrations/vault/V2), and resume after a reload needs the whole-file hash before any part
+is trusted. Hashing while sending needs the server to keep each part's digest (a migration), a provisional identity that
+can't resume, a duplicate check at fingerprint time that aborts one multipart upload, and finish gated on it. U2 measured
+the check at ~1 s per GB on this Mac and ~2–3 s per GB with the CPU 4× slower, against ~416 s per GB to send here: about
+0.25–0.7% of an upload. To reopen: U8's production `vault.upload_stats` shows real phones' `checked_ms` above 5% of
+`finished_at - began_at` (or any `vault-upload-slow-check` warnings). Then split into U5a (server keeps part digests and a
+provisional identity; S tests) and U5b (client hashes per part while sending; M, V), lead reviewing U5a first.
+
 ### U6 — Measure again, set defaults, delete the bucket
-Repeat U2's bench exactly, uploads and saves, with U3–U5 and U9 landed; try PARALLEL 2, 4 and 6 for each and keep the best that doesn't hurt a
+Repeat U2's bench exactly, uploads and saves, with U3, U4 and U9 landed (U5 is blocked, see its section); try PARALLEL 2, 4 and 6 for each and keep the best that doesn't hurt a
 throttled run. Record before/after per size. Delete every object, `fly storage destroy`, remove the local
 credentials, and revoke the key in `fly storage dashboard --org personal` if the CLI left one.
 
@@ -228,3 +237,7 @@ revoked original ends `denied` (new media_transfer scene, shown to fail without 
 `/api/vault/save-stats` {bytes, seconds, slices, resumed}, logged as `vault-save` (e.g. "1000 MB in 80 s, 12.5 MB/s, 120 slices,
 resumed"), nothing stored; behind the unlock gate. media_transfer, local_media, vault/save, vault/replay twice in both browsers;
 vault_server; worker's ship check READY (838 Blood tests, 121 suites). U4 OPEN → CLAIMED from a942546, `claude-agent/haiku`.
+
+2027-01-02 · U9 landed 23b3ef8 + 11309aa, tracker 2818a74, v424, health 200. U5 OPEN → BLOCKED by the lead (see its section:
+~0.25–0.7% of upload time measured, against a migration and new identity rules); it reopens on U8's phone numbers. U6 now
+needs U4 and U9.
