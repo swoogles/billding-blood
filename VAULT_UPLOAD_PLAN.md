@@ -59,7 +59,7 @@ Three costs in `sendParts` today:
 |---|---|---|---|---|---|---|
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
 | U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
-| U3 | CLAIMED | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | Haiku worker: PARALLEL 4 PUTs in sendParts |
+| U3 | DONE | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | `PARALLEL = 4` lanes in `sendParts`; put_ms is now wall time with a PUT in flight |
 | U4 | OPEN | U3 | worker | upload-client,upload-server | - | Sign many parts per request |
 | U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
@@ -210,3 +210,11 @@ bytes null without Content-Length and the died report says "size unknown". Blood
 WebKit good, worker's ship check READY (highway, vault/share_in flaky once). The worker dropped another run's ship databases
 while cleaning up (likely U3's check); U3's worker was told to rerun if its check failed on that. U9 REVIEW → back to worker:
 `node e2e/all.cjs vault/save` fails 3/3 on its branch (a denied or stopped save leaves a copy) and passes 3/3 on main.
+
+2027-01-02 · U3 CLAIMED → DONE on landing · plan-vault-upload-U3 804857b, Haiku, Opus review. `web/files.js` sends missing
+parts in PARALLEL (4) lanes, each PUT with its own controller; interrupt aborts all and the loop asks /resume; the first failure
+aborts the rest and throws once, so retry/backoff runs once. `put_ms` is now wall time with any PUT in flight and `ticket_ms`
+time a ticket was out with none: parallel stats aren't comparable to sums from before (U6, U8). New `apps/vault/tests/parallel.cjs`
+(peak concurrency, out-of-order answers, interruption resends only missing parts) in both browsers; multipart.cjs order-free;
+the stand-in bucket counts open PUTs. vault/ 20 suites good; worker's ship check READY (vault/save flaky under load). Known
+gap: a pause doesn't abort a ticket request in flight. U4 next.
