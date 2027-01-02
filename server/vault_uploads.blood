@@ -21,7 +21,7 @@ fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 // binary SHA-256 digests of its slices (vault.limits.PART_BYTES each, but the last), in order, as 64 lower-case hex digits.
 @derive(std.Json)
 priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str, checked_ms: u64 = 0 }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct VaultCheck { checked_ms: u64 = 0 }
 @derive(std.Json)
 priv struct VaultIdentity { fingerprint: str }

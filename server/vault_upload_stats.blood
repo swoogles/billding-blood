@@ -4,11 +4,11 @@ namespace billding
 
 /// What the device measured in one session (web/files.js sendParts), sent with a finish: how long checking the file took,
 /// how long the part tickets and the PUTs took, and how many parts it sent. Milliseconds.
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct VaultTiming { checked_ms: u64 = 0, ticket_ms: u64 = 0, put_ms: u64 = 0, parts: u64 = 0 }
 
 /// What a finish may carry. Old devices send none, so the timing is optional.
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct VaultFinishing { timing: Option<VaultTiming> = .None }
 
 /// A check longer than this is worth a warning in the log.
