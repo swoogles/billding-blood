@@ -180,6 +180,13 @@ async function readRecord(rec, gesture) {
   return await verified(file, rec) ? out('ready', rec, file) : out('changed', rec)
 }
 
+// A hint for the recipient's landing page. Only resolve() verifies the bytes before playback.
+export async function recorded(d) {
+  if (d.version == null) return 'unverified'
+  const rec = await load(keyOf(d))
+  return !rec ? 'missing' : rec.partial ? 'partial' : 'saved'
+}
+
 // Where this scope stands for `d`: missing, partial, permission, changed, unverified or ready.
 export async function resolve(d) {
   if (d.version === null) return out('unverified')

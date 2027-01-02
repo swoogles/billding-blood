@@ -5,6 +5,7 @@
 // after a revocation or at the grant's end, stops the video and says so. Nothing about anyone else is asked for or shown.
 import { films } from './film.js'
 import { keeping, size } from './keep.js'
+import { recorded } from './local-media.js'
 
 const grant = location.pathname.split('/')[2]
 const API = `/api/vault/received/${grant}/media`
@@ -33,11 +34,23 @@ const player = films({
   denied: code => code === 401 ? location.reload() : ended(),
   localError: () => keep.failed(),
 })
-const keep = keeping({ player, ended: code => code === 401 ? location.reload() : ended() })
+let local = false
+function choices(state) {
+  local = state === 'saved' || state === 'ready'
+  watch.textContent = local ? 'Play saved copy' : 'Stream now'
+  watch.classList.toggle('primary', local)
+  save.classList.toggle('primary', !local)
+  if (local) save.before(watch)
+  else watch.before(save)
+  status.textContent = `${video.about} · ` + (local ? 'Saved in this browser. Playback checks access online.' :
+    state === 'partial' ? 'Partly saved. Choose Save to device to continue.' :
+    'Save once for repeat viewing. Streaming uses data each time.')
+}
+const keep = keeping({ player, changed: choices, ended: code => code === 401 ? location.reload() : ended() })
 
 // The video as the player is given it: streamed only if it's asked for, and played from a verified copy when there is one.
 const film = () => ({ key: `video-${video.item}`, version: video.item, title: video.name, about: video.about, stream: true })
-watch.onclick = () => video && keep.watch(film(), API)
+watch.onclick = () => video && keep.watch(film(), API, local)
 save.onclick = () => video && keep.open(film(), API, { choose: true })
 
 // What the page is for, from the video's own descriptor, which is all the recipient may see of it.
@@ -50,9 +63,9 @@ async function open() {
   // Its body can fail on its own (a connection that drops, or the page going away as it's read): that's said here, not left unhandled.
   const d = await r.json().catch(() => null)
   if (!d) return status.textContent = "Couldn't open this video. Try again."
-  video = { item: d.item, name: d.name, about: `${d.width && d.height ? `${d.width}×${d.height} · ` : ''}${size(d.bytes)}` }
+  video = { item: d.item, name: d.name, about: `${d.duration ? `${Math.round(d.duration)} s · ` : ''}${size(d.bytes)}` }
   until.textContent = `Shared with you until ${day(d.until)}.`
-  status.textContent = `${d.duration ? `${Math.round(d.duration)} s · ` : ''}${size(d.bytes)}`
+  choices(await recorded(d).catch(() => 'failed'))
   watch.disabled = false
   save.textContent = `Save to device (${size(d.bytes)})`
   save.hidden = false

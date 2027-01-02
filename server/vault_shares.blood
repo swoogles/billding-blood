@@ -61,15 +61,31 @@ fn vault_link_make(config: Config, id: str, who: str) -> http.Response needs { D
 
 /// Every link still working, soonest to stop first.
 fn vault_links() -> http.Response needs { Db } fails { DbFailed } {
+    http.Response.json(200, VaultLinks { links: active_links_for("")? })
+}
+
+@derive(std.Json)
+priv struct VideoAccess { item: str, grants: Vec<Grant>, links: Vec<VaultLink> }
+
+/// Only the unlocked member sees the recipients. No public token or video URL is needed to stop access.
+fn vault_access(id: str) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    if !is_uuid(id) { fail no_such("video") }
+    let video = Db.query("vault-access", "SELECT id FROM vault.items WHERE id = $$1 AND kind = 'video' AND deleted_at IS NULL", [t(id)])?
+    if video.rows.is_empty() { fail no_such("video") }
+    http.Response.json(200, VideoAccess { item: id.clone(), grants: active_grants_for(id)?, links: active_links_for(id)? })
+}
+
+priv fn active_links_for(item: str) -> Vec<VaultLink> needs { Db } fails { DbFailed } {
     let links: Vec<VaultLink> = []
     for row in Db.query("vault-links", """
         SELECT l.token_hash, i.id, i.name, i.kind, l.made_by, to_char(l.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
         FROM vault.links l JOIN vault.items i ON i.id = l.item_id
-        WHERE l.revoked_at IS NULL AND l.expires_at > now() AND i.deleted_at IS NULL ORDER BY l.expires_at
-        """, [])?.rows {
+        WHERE l.revoked_at IS NULL AND l.expires_at > now() AND i.deleted_at IS NULL
+          AND ($$1 = '' OR l.item_id = $$1) ORDER BY l.expires_at
+        """, [t(item)])?.rows {
         links.push(VaultLink { id: text_at(row, 0), item: text_at(row, 1), name: text_at(row, 2), kind: text_at(row, 3), made_by: txt.first_name(text_at(row, 4)), until: text_at(row, 5) })
     }
-    http.Response.json(200, VaultLinks { links })
+    links
 }
 
 /// Stops a link working. Anyone in the vault may stop any link: not sharing is always safe.

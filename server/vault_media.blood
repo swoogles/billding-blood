@@ -26,8 +26,8 @@ pub fn media_use(raw: str) -> Option<MediaUse> {
     }
 }
 
-/// The version that names an original's bytes. Only a completed multipart upload earns one: the bucket holds all of it
-/// and its upload can't write again. Every other original, direct or legacy, has none.
+/// A completed multipart upload or a finished clip has no outstanding writer. A direct upload ticket
+/// can still overwrite its object, so a row alone never earns a version.
 pub fn media_version(item: str, complete: bool) -> Option<str> { if complete { .Some("v1:$item") } else { .None } }
 
 /// How many seconds a link may last: up to five minutes, and for a grant no more than its whole seconds left. None when
@@ -43,14 +43,16 @@ pub fn media_account(key: [u8], email: str) -> str {
 pub struct MediaFile {
     pub item: str, pub name: str, pub mime: str, pub bytes: u64,
     pub width: Option<u64>, pub height: Option<u64>, pub duration: Option<f64>, pub multipart_complete: bool,
+    pub clip_ready: bool,
 }
 
-/// A row of `vault.items` as the queries here select it: id, name, mime, bytes, width, height, seconds, multipart_complete.
+/// A row of `vault.items`: id, name, mime, bytes, width, height, seconds, multipart_complete, clip_ready.
 pub fn media_file_at(row: Vec<Option<Vec<u8>>>) -> MediaFile {
     MediaFile {
         item: text_at(row, 0), name: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
         width: (try std.num.parse_u64(text_at(row, 4))).ok(), height: (try std.num.parse_u64(text_at(row, 5))).ok(),
         duration: (try std.num.parse_f64(text_at(row, 6))).ok(), multipart_complete: number_at(row, 7) == 1,
+        clip_ready: number_at(row, 8) == 1,
     }
 }
 
@@ -67,7 +69,7 @@ pub struct MediaShown {
 pub fn media_shown(config: Config, file: MediaFile, who: str, until: Option<str>, left: u64, want: MediaUse) -> MediaShown
     needs { std.sys.Clock } fails { Refusal }
 {
-    let version = media_version(file.item, file.multipart_complete)
+    let version = media_version(file.item, file.multipart_complete || file.clip_ready)
     let shown = MediaShown {
         account: media_account(config.signing_key, who), item: file.item.clone(), version: version.clone(), bytes: file.bytes,
         mime: file.mime.clone(), name: download_name(file.name), width: file.width, height: file.height,
@@ -107,8 +109,9 @@ pub fn vault_media(config: Config, req: http.Request, id: str, who: str) -> http
 /// The original with `id`, unless it's in the trash or gone.
 priv fn member_file(id: str) -> Option<MediaFile> needs { Db } fails { DbFailed } {
     let found = Db.query("vault-media-item", """
-        SELECT id, name, mime, bytes, width, height, seconds, multipart_complete::int
-        FROM vault.items WHERE id = $$1 AND deleted_at IS NULL
+        SELECT id, name, mime, bytes, width, height, seconds, multipart_complete::int,
+               EXISTS (SELECT 1 FROM vault.clips c WHERE c.id = i.id AND c.source_id = i.clip_of AND c.state = 'ready')::int
+        FROM vault.items i WHERE id = $$1 AND deleted_at IS NULL
         """, [t(id)])?
     if found.rows.is_empty() { return .None }
     .Some(media_file_at(found.rows[0]))

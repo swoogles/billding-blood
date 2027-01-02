@@ -148,13 +148,16 @@ pub fn make_grant(item: str, recipient: str, who: str) -> Grant needs { Db, std.
 }
 
 /// Every invitation still working, soonest expiry first.
-pub fn active_grants() -> Vec<Grant> needs { Db } fails { DbFailed } {
+pub fn active_grants() -> Vec<Grant> needs { Db } fails { DbFailed } { active_grants_for("")? }
+
+fn active_grants_for(item: str) -> Vec<Grant> needs { Db } fails { DbFailed } {
     let found = Db.query("vault-grants", """
         SELECT g.id, i.id, i.name, g.recipient, to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
         FROM vault.video_grants g JOIN vault.items i ON i.id = g.item_id
         WHERE g.revoked_at IS NULL AND g.expires_at > now() AND i.deleted_at IS NULL AND i.kind = 'video'
+          AND ($$1 = '' OR g.item_id = $$1)
         ORDER BY g.expires_at, g.id
-        """, [])?
+        """, [t(item)])?
     found.rows.map { row => read_grant(row) }
 }
 
@@ -178,6 +181,7 @@ pub fn received_original(id: str, who: str) -> Option<ReceivedOriginal> needs { 
     if !is_uuid(id) { return .None }
     let found = Db.query("vault-received-video", """
         SELECT i.id, i.name, i.mime, i.bytes, i.width, i.height, i.seconds, i.multipart_complete::int,
+               EXISTS (SELECT 1 FROM vault.clips c WHERE c.id = i.id AND c.source_id = i.clip_of AND c.state = 'ready')::int,
                to_char(g.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                greatest(0, floor(extract(epoch FROM g.expires_at - now())))::bigint
         FROM vault.video_grants g JOIN vault.items i ON i.id = g.item_id
@@ -186,7 +190,7 @@ pub fn received_original(id: str, who: str) -> Option<ReceivedOriginal> needs { 
         """, [t(id), t(canonical_email(who))])?
     if found.rows.is_empty() { return .None }
     let row = found.rows[0]
-    .Some(ReceivedOriginal { file: media_file_at(row), until: text_at(row, 8), left: number_at(row, 9) })
+    .Some(ReceivedOriginal { file: media_file_at(row), until: text_at(row, 9), left: number_at(row, 10) })
 }
 
 /// The same grant as `received_original` gives it, for the metadata the recipient's page has always been shown.

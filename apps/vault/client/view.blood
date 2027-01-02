@@ -112,7 +112,23 @@ priv fn timeline(s: State, mut v: web.View<Msg>) {
 /// An item as a square tile: its thumbnail, fetched once it's near the screen, or its name where it has none; a video says how long.
 priv fn tile(i: u64, item: Item, mut v: web.View<Msg>) {
     let key = "tile-${item.id}"
-    v.el("button", key: key, class: "tile") { v =>
+    v.div(key: key, class: "original") { v =>
+        picture(i, item, mut v)
+        if item.kind == "video" && (item.invited > 0 || item.public_links > 0) {
+            let badge = if item.public_links == 0 { "Shared · ${item.invited}" }
+                else if item.invited == 0 { "Public link" } else { "Public + ${item.invited}" }
+            v.el("button", key: "access", class: "access") { v =>
+                v.attr("type", "button")
+                v.attr("aria-label", "Manage sharing for ${item.title()}: ${item.invited} invited, ${item.public_links} public links")
+                v.on_click(.Asking(.Share(item.id.clone(), item.title())))
+                v.text(badge)
+            }
+        }
+    }
+}
+
+priv fn picture(i: u64, item: Item, mut v: web.View<Msg>) {
+    v.el("button", key: "picture", class: "tile") { v =>
         v.attr("type", "button")
         v.on_click(.Show(i))
         if item.thumb.is_empty() { v.span(class: "name") { v => v.text(item.title()) } }
@@ -160,9 +176,9 @@ priv fn links(s: State, mut v: web.View<Msg>) {
             let key = "link-${l.id}"
             v.el("article", key: key, class: "card") { v =>
                 v.h2() { v => v.text(title_of(l.name, l.kind)) }
-                v.p() { v => v.text("Shared by ${l.made_by}") }
+                v.p() { v => v.text("Anyone with the link · Shared by ${l.made_by}") }
                 v.p(class: "foot") { v => v.text("Until ${until_day(l.until)}") }
-                v.div(class: "buttons") { v => v.button("stop", "Stop sharing", .StopLink(i)) }
+                v.div(class: "buttons") { v => v.button("stop", "Stop sharing", .StopLink(l.id.clone())) }
             }
         }
         if all.is_empty() && s.known.invites.is_empty() { v.p(class: "note") { v => v.text("Nothing is shared.") } }
@@ -179,7 +195,7 @@ priv fn invitations(s: State, mut v: web.View<Msg>) {
             v.h2() { v => v.text(title_of(inv.name, "video")) }
             v.p() { v => v.text("Shared with ${inv.recipient}") }
             v.p(class: "foot") { v => v.text("Until ${until_day(inv.until)}") }
-            v.div(class: "buttons") { v => v.button("revoke", "Revoke invitation", .StopInvite(i)) }
+            v.div(class: "buttons") { v => v.button("revoke", "Revoke invitation", .StopInvite(inv.id.clone())) }
         }
     }
 }
@@ -264,7 +280,7 @@ priv fn question(s: State, mut v: web.View<Msg>) {
                 v.field("link", "Link", link, web.FieldOptions { readonly: true }) { move _ => .Typed }
             }
         },
-        .Share(_, name) => share_form(s.invite_email.clone(), s.invite_error.clone(), name, mut v),
+        .Share(_, name) => share_form(s, name, mut v),
         .Sent(made) => sent_form(made, mut v),
         .Invited(link) => form("copy", "Copy this link", "Only the person you invited can open it, signed in, until the invitation ends. Shared links lists it until then.", "Done", mut v) { v =>
             v.label() { v =>
@@ -277,18 +293,55 @@ priv fn question(s: State, mut v: web.View<Msg>) {
 
 /// Sharing a video with someone by email: one invitation for the address typed, or, as a choice of its own, a public link.
 /// A refused address comes back as it was typed, with why.
-priv fn share_form(email: str, why_not: str, name: str, mut v: web.View<Msg>) {
-    form("share", "Share ${name}", "Invite someone by email. They sign in to watch it, until the invitation ends, seven days from now.", "Invite", mut v) { v =>
-        if !why_not.is_empty() { v.p(role: "alert") { v => v.text(why_not) } }
+priv fn share_form(s: State, name: str, mut v: web.View<Msg>) {
+    form("share", "Share ${name}", "Shares the full video. Your saved sections stay private.", "Invite", mut v) { v =>
+        v.section(key: "access", class: "access-list") { v =>
+            match s.access {
+                .Checking => v.p(role: "status") { v => v.text("Checking access…") },
+                .Failed(why) => {
+                    v.p(role: "alert") { v => v.text(why) }
+                    v.button("retry", "Check access again", .CheckAccess)
+                },
+                .Shown(a) => {
+                    if a.grants.is_empty() && a.links.is_empty() { v.p() { v => v.text("Vault members only") } }
+                    else {
+                        v.el("strong") { v => v.text("Also shared with") }
+                        for g in a.grants {
+                            access_row(g.id, g.recipient, g.until, false, mut v)
+                        }
+                        for l in a.links {
+                            access_row(l.id, "Anyone with the link · Shared by ${l.made_by}", l.until, true, mut v)
+                        }
+                        v.p(class: "note") { v => v.text("Revoking blocks new access. A stream may continue briefly and downloaded files stay with the recipient.") }
+                    }
+                },
+            }
+        }
+        if !s.invite_error.is_empty() { v.p(role: "alert") { v => v.text(s.invite_error) } }
         v.label() { v =>
-            v.span() { v => v.text("Email address") }
-            v.field("email", "Email address", email, web.FieldOptions { autocomplete: "email", placeholder: "name@example.com" }) { move _ => .Typed }
+            v.span() { v => v.text("Email address · 7 days, sign-in required") }
+            v.field("email", "Email address", s.invite_email, web.FieldOptions { autocomplete: "email", placeholder: "name@example.com" }) { move _ => .Typed }
         }
         v.p(class: "note") { v => v.text("Or make a public link instead: anyone who has it can see the video, without signing in.") }
         v.el("button", key: "public") { v =>
             v.attr("type", "button")
             v.on_click(.Publish)
             v.text("Anyone with the link")
+        }
+    }
+}
+
+priv fn access_row(id: str, who: str, until: str, public_link: bool, mut v: web.View<Msg>) {
+    let expiry = if txt.mountain(until) is .Some(at) { "${txt.day_and_time(at)} MT" } else { until.clone() }
+    v.el("article", key: id) { v =>
+        v.div() { v =>
+            v.p() { v => v.text(who) }
+            v.p(class: "note") { v => v.text("Until $expiry") }
+        }
+        v.el("button", key: "stop") { v =>
+            v.attr("type", "button")
+            v.on_click(if public_link { .StopLink(id.clone()) } else { .StopInvite(id.clone()) })
+            v.text(if public_link { "Stop link" } else { "Revoke" })
         }
     }
 }

@@ -1,6 +1,7 @@
 // Chosen files sent straight to where they're kept, one after another, keeping the screen on, for a
 // blood-web page's adapter. Each goes by sendStraight to `path`, or, where the app has resumable routes at `multipart`, by sendParts
-// when it's over 8 MiB or is being resumed (`about.resume`, its upload's id). Nothing is made smaller: what's sent is the file.
+// for video, files over 8 MiB or a resume (`about.resume`, its upload's id). A single part also seals a small video's
+// bytes at completion, so a browser can safely recognize a copy on later visits.
 //   progress(label, done, total)  how far, for a bar
 //   state(s)                      sendParts' 'sending', 'paused' or '' (web/files.js), for pause and resume buttons
 //   done(n)                       n of them are there
@@ -19,7 +20,7 @@ export async function sendChosen(files, { path, about = {}, most, multipart, aft
       const soFar = n => progress(`Sending${which}… ${n}%. Keep this page open.`, index * 100 + n, files.length * 100)
       soFar(0)
       if (file.size > most) answer = { status: 400, body: `That's over ${(most / 1e9).toFixed(1).replace('.0', '')} GB.` }
-      else if (multipart && (about.resume || file.size > PART_BYTES)) {
+      else if (multipart && (about.resume || file.size > PART_BYTES || file.type.startsWith('video/'))) {
         const report = (label, percent) => progress(`${label}${which}`, index * 100 + percent, files.length * 100)
         answer = await sendParts(multipart, file, about.resume, report, s => { awake(s !== 'paused', 'sending'); state(s) })
       } else answer = await sendStraight(path, file, about, soFar)

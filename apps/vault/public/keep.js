@@ -12,10 +12,10 @@ export const size = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `$
 
 // Statuses that end access: nothing more is asked for, and nothing is kept.
 const ENDED = [401, 403, 404, 410, 423]
-const WHERE = 'Kept in this browser: a private copy for this browser and this account only. It plays here without going to Vault’s storage, and it is removed when you remove it or sign out. It is not in Downloads or Files.'
+const WHERE = 'Keep in this browser saves a private copy for this account. Vault checks access online, then plays the copy even after app updates. Signing out or clearing browser storage removes it.'
 const HOW = 'Download: the browser saves the video itself. On an iPhone it goes to Files, usually On My iPhone, then Downloads. On Android it goes to Downloads, which the Files app shows. Vault can’t pause or resume a download.'
 const WORDS = {
-  missing: 'Not kept in this browser.',
+  missing: 'Not kept in this browser. Watch now streams once. Keep in this browser saves it for repeat playback.',
   ready: 'Kept in this browser. It plays here without going to Vault’s storage.',
   changed: 'The copy kept here isn’t this video, so it won’t play. Remove it, then save again.',
   failed: 'Couldn’t check the copy kept here. Try again.',
@@ -45,12 +45,13 @@ async function describe(base, use = '') {
 
 /** The keeping of one viewer's videos. `player` is web/film.js's films(...). `ended(status)` hears that access has gone (a
  *  refusal, or a save that was denied, as 403), after the panel is shut. Returns { open, watch, close, failed, forgetAll }. */
-export function keeping({ player, ended = () => {} }) {
+export function keeping({ player, ended = () => {}, changed = () => {} }) {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
   const head = el('h2', { id: 'keep-title' }), about = el('p', { className: 'about' }), status = el('p', { className: 'status', role: 'status' })
   const bar = el('progress', { hidden: true, max: 1, value: 0 }), row = el('div', { className: 'buttons' })
   const picker = el('input', { type: 'file', accept: 'video/*', hidden: true })
-  const panel = el('dialog', { id: 'keep' }, head, about, status, bar, row, picker, el('p', { className: 'where', textContent: WHERE }), el('p', { className: 'where', textContent: HOW }))
+  const where = el('p', { className: 'where', textContent: WHERE })
+  const panel = el('dialog', { id: 'keep' }, head, about, status, bar, row, picker, where, el('p', { className: 'where', textContent: HOW }))
   panel.setAttribute('aria-labelledby', 'keep-title')
   // Put on the page the first time it's shown, so a page that shows no video (signed out) has nothing of it in it.
   let mounted = false
@@ -83,8 +84,9 @@ export function keeping({ player, ended = () => {} }) {
 
   const button = (label, onclick, primary = false) => el('button', { type: 'button', textContent: label, className: primary ? 'primary' : '', onclick })
   const stateWords = c => {
-    if (c.d?.version == null) return 'Vault can’t check a copy of this video yet, so it can’t be kept in this browser. Watch it, or download it.'
-    if (!kept) return 'This browser can’t keep videos here. Watch it, or download it.'
+    if (!kept || c.d?.version == null) return 'Download saves a file on your device. Watch now streams each time. ' +
+      (!kept ? 'This browser can’t store a private copy.' : 'Vault can’t verify a saved copy of this upload for automatic replay.') +
+      ' To play a download here, choose “Use a file you have…” each time.'
     if (c.state === 'partial') return `Partly kept: ${size(c.done)} of ${size(c.d.bytes)}. Continue picks up where it stopped.`
     return WORDS[c.state] ?? WORDS.failed
   }
@@ -95,22 +97,23 @@ export function keeping({ player, ended = () => {} }) {
     head.textContent = c.film.title
     about.textContent = [c.d ? size(c.d.bytes) : '', c.film.about].filter(Boolean).join(' · ')
     status.textContent = note ?? stateWords(c)
+    where.hidden = !kept || c.d?.version == null
     const running = !!c.run
     bar.hidden = !running
     const buttons = []
     if (running) buttons.push(button('Pause', () => c.run.pause()), button('Cancel', () => c.run.cancel()))
     else if (c.state === 'ready') buttons.push(button('Play saved copy', () => playSaved(c), true), button('Remove copy', () => forget(c)))
     else {
-      if (c.d) buttons.push(button('Watch now', () => stream(c), true))
       if (kept && c.d?.version != null && (c.state === 'missing' || c.state === 'partial')) {
-        buttons.push(button(c.paused ? 'Resume' : c.state === 'partial' ? 'Continue saving' : 'Keep in this browser', () => keep(c)))
+        buttons.push(button(c.paused ? 'Resume' : c.state === 'partial' ? 'Continue saving' : 'Keep in this browser', () => keep(c), true))
       }
       if (c.state === 'partial' || c.state === 'changed') buttons.push(button('Remove', () => forget(c)))
     }
     if (!running) {
-      if (c.d) buttons.push(button('Download', () => download(c)))
+      if (c.d) buttons.push(button('Download', () => download(c), !buttons.length))
       if (c.d) buttons.push(button('Use a file you have…', () => picker.click()))
       if (c.loose) buttons.push(button('Play without checking', () => playFile(c, c.loose)))
+      if (c.d && c.state !== 'ready') buttons.push(button('Watch now', () => stream(c)))
       buttons.push(button('Check again', () => open(c.film, c.base)))
     }
     buttons.push(button('Close', () => panel.close()))
@@ -130,6 +133,7 @@ export function keeping({ player, ended = () => {} }) {
       c.done = s.done
       c.file = s.file ?? null
     } catch { c.state = 'failed'; c.file = null }
+    if (cur === c) changed(c.state)
   }
   // A refusal ends what's shown: access gone is said to the page (ended), and anything else is said in the panel.
   function refused(c, err) {
@@ -167,14 +171,19 @@ export function keeping({ player, ended = () => {} }) {
     if (c.state === 'ready' && !choose) return playLocal(c)
     draw(c)
   }
-  // Watch: the descriptor is checked, then a verified copy plays from its file, and anything else streams.
-  async function watch(film, base) {
+  // If the person asked for their saved copy, never silently replace it with a stream.
+  async function watch(film, base, localOnly = false) {
     hush()
     const c = { film, base, d: null, state: 'missing', done: 0, file: null, run: null, paused: false, loose: null }
     cur = c
     try { await check(c) } catch (err) { return refused(c, err) }
     if (cur !== c) return
     if (c.state === 'ready') return playLocal(c)
+    if (localOnly || !['missing', 'unverified'].includes(c.state)) {
+      await canKeep()
+      if (cur === c) draw(c)
+      return
+    }
     hush()
     stream(c)
   }
@@ -188,6 +197,8 @@ export function keeping({ player, ended = () => {} }) {
 
   // Keeps a copy, or resumes one. Pause and cancel are the panel's own buttons while it runs.
   async function keep(c) {
+    // Ask for protection from automatic eviction only on an explicit save.
+    navigator.storage?.persist?.().catch(() => {})
     let first
     try { first = await describe(c.base, 'save') } catch (err) { return refused(c, err) }
     if (cur !== c) return
@@ -219,16 +230,22 @@ export function keeping({ player, ended = () => {} }) {
     draw(c, 'Removed from this browser. Files you downloaded or kept elsewhere are untouched.')
   }
 
-  // The browser's own download of the original, from a link made for it now (use=download).
+  // Export a verified copy locally when possible. Recheck authorization even for a local export.
   async function download(c) {
+    const local = c.state === 'ready'
     let got
-    try { got = await describe(c.base, 'download') } catch (err) { return refused(c, err) }
+    try { got = await describe(c.base, local ? '' : 'download') } catch (err) { return refused(c, err) }
     if (cur !== c) return
-    if (!got?.url) return draw(c, 'Couldn’t start the download. Try again.')
-    const a = Object.assign(document.createElement('a'), { href: got.url, download: got.name || c.film.title })
+    if (local && (got.account !== c.d.account || got.item !== c.d.item || got.version !== c.d.version || got.bytes !== c.file.size)) {
+      return draw(c, 'This video changed. Check again before downloading.')
+    }
+    const href = local ? URL.createObjectURL(c.file) : got.url
+    if (!href) return draw(c, 'Couldn’t start the download. Try again.')
+    const a = Object.assign(document.createElement('a'), { href, download: got.name || c.film.title })
     document.body.append(a)
     a.click()
     a.remove()
+    if (local) setTimeout(() => URL.revokeObjectURL(href), 60_000)
     draw(c, 'Sent to your browser to download. Check Downloads or Files.')
   }
 

@@ -235,9 +235,9 @@ test "Share on a video asks for an address first; a refused one says why and kee
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
-    assert s.ask == .Share("v", "bars.webm") && requests(s, 0).is_empty()
+    assert s.ask == .Share("v", "bars.webm") && requests(s, 0) == ["GET /api/vault/items/v/sharing"]
     on(mut s, .Submit(form_with(" not-an-address ")), mut web.Cmds.new<Msg>())
-    assert requests(s, 0) == ["POST /api/vault/items/v/grants"] && s.busy == .Inviting && s.invite_email == "not-an-address"
+    assert requests(s, 1) == ["POST /api/vault/items/v/grants"] && s.busy == .Inviting && s.invite_email == "not-an-address"
     on(mut s, .Invite(reply(400u16, "Enter a valid email address.")), mut web.Cmds.new<Msg>())
     assert s.ask == .Share("v", "bars.webm") && s.busy == .Idle && s.invite_error == "Enter a valid email address." && s.invite_email == "not-an-address"
     on(mut s, .Submit(form_with("bo@example.com")), mut web.Cmds.new<Msg>())
@@ -254,7 +254,7 @@ test "an invitation is passed on only once confirmed, and cancelling before that
     on(mut s, .Invite(reply(200u16, std.json.encode(grant("g1", "bo@example.com")))), mut web.Cmds.new<Msg>())
     assert s.bridge.share.n == 0
     on(mut s, .Cancel, mut web.Cmds.new<Msg>())
-    assert s.ask == .Nothing && requests(s, 0) == ["POST /api/vault/items/v/grants", "DELETE /api/vault/grants/g1"]
+    assert s.ask == .Nothing && requests(s, 1) == ["POST /api/vault/items/v/grants", "GET /api/vault", "DELETE /api/vault/grants/g1"]
     assert s.bridge.share.n == 0
 
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
@@ -283,9 +283,9 @@ test "the public link is the share form's own choice, and it's shared as it alwa
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z")])
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     on(mut s, told("tool", 0, "share"), mut web.Cmds.new<Msg>())
-    assert requests(s, 0).is_empty()
+    assert requests(s, 0) == ["GET /api/vault/items/v/sharing"]
     on(mut s, .Publish, mut web.Cmds.new<Msg>())
-    assert requests(s, 0) == ["POST /api/vault/items/v/links"] && s.ask == .Nothing
+    assert requests(s, 1) == ["POST /api/vault/items/v/links"] && s.ask == .Nothing
     on(mut s, .Link(reply(200u16, "{\"link\":\"https://vault.example.com/s/t\",\"until\":\"2027-01-08T00:00:00Z\"}")), mut web.Cmds.new<Msg>())
     on(mut s, told("shared", 0, "shown"), mut web.Cmds.new<Msg>())
     assert s.ask == .Copy("https://vault.example.com/s/t") && !s.link_invited
@@ -298,7 +298,7 @@ test "shared links lists each invitation beside the public ones, and revoking on
     on(mut s, .Links(reply(200u16, "{\"links\":[]}")), mut web.Cmds.new<Msg>())
     on(mut s, .Invites(reply(200u16, std.json.encode(InvitesListed { grants: [grant("g1", "bo@example.com"), grant("g2", "cy@example.com")] }))), mut web.Cmds.new<Msg>())
     assert s.screen == .Links && s.known.invites.len() == 2
-    on(mut s, .StopInvite(0), mut web.Cmds.new<Msg>())
+    on(mut s, .StopInvite("g1"), mut web.Cmds.new<Msg>())
     assert requests(s, 2) == ["DELETE /api/vault/grants/g1"]
     on(mut s, .Done(.Revoked, reply(204u16, "")), mut web.Cmds.new<Msg>())
     assert s.said.starts_with("Stopped the invitation") && requests(s, 3) == ["GET /api/vault/grants"]

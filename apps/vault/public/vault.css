@@ -34,6 +34,9 @@ main.note :is(a, button) { align-self: center; width: auto }
 /* The timeline: a month's heading over its square tiles, three or more across. */
 .month { display: flex; flex-direction: column; gap: 8px }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px }
+.original { position: relative; min-width: 0 }
+.original button.tile { width: 100% }
+main .original .access { position: absolute; left: 3px; top: 3px; min-height: 32px; max-width: calc(100% - 6px); padding: 0 7px; background: var(--sun); color: var(--plum); border: none; border-radius: 8px; font: 700 13px system-ui; box-shadow: none }
 main button.tile {
   position: relative; display: grid; place-items: center; aspect-ratio: 1; min-height: 0; padding: 0; overflow: hidden;
   border: 0; border-radius: 6px; box-shadow: none; margin: 0; background: var(--tint); color: var(--ink); font: 500 14px system-ui, sans-serif; cursor: pointer;
@@ -71,6 +74,10 @@ dialog.sheet::backdrop { background: #0006 }
 dialog.sheet form { display: grid; gap: 12px }
 dialog.sheet h2 { margin: 0; font-size: 22px }
 dialog.sheet p { margin: 0 }
+.access-list { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--tint); font-size: 15px }
+.access-list article { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-block: 5px; border-top: 1px solid var(--edge); overflow-wrap: anywhere }
+dialog.sheet .access-list button { flex: none; color: var(--red); padding-inline: 10px }
+.access-list .note { font-size: 13px }
 dialog label { display: grid; gap: 4px; color: var(--soft); font-size: 16px }
 dialog :is(input, textarea) { min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; font: 17px system-ui, sans-serif; background: var(--card); color: var(--ink); box-sizing: border-box; width: 100% }
 dialog input[type=file] { padding: 9px 12px }

@@ -380,6 +380,14 @@ the camera; photos and videos shared from another app arrive through the share t
 them with the same handles. **Play all** seeks through the original in list order, then pauses. Only the time ranges
 and a revision are saved (`vault.sections`); an older tab must reload before replacing a newer list.
 
+The sharing badge on a video opens its active invitations and public links without loading the video. **Share**
+in the player shows the same list. Each can be stopped individually. The recipient sees the full video.
+
+**Keep in this browser** saves a verified copy for one browser and account. After a fresh access check, playback
+and downloads use that copy across releases. New videos use multipart completion even for a single part. Finished
+clips qualify too. Older direct uploads have no verified version; **Download** saves a separate file that can be
+selected again. Signing out clears browser copies. Revocation can't recall exported files or already issued URLs.
+
 Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
 SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
 `/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).

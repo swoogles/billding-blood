@@ -6,7 +6,7 @@ main h1 { margin: 0; font-size: 24px; overflow-wrap: anywhere }
 main p { margin: 0; color: var(--soft) }
 main .buttons { display: flex; flex-wrap: wrap; gap: 8px }
 main button { min-height: 44px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit }
-main button#watch { background: var(--purple); border-color: var(--purple); color: #fff }
+main button.primary { background: var(--purple); border-color: var(--purple); color: #fff }
 main button:disabled { opacity: .5 }
 /* The player's More sheet is the member's (sharing, tools, counts); a recipient's has nothing in it. */
 #film .more { display: none }

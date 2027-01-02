@@ -7,7 +7,10 @@ namespace vault.client
 /// One original, newest first, as `/api/vault` lists it: `date` is when it was taken, or else added, and `thumb` a link to its
 /// thumbnail for a few minutes, when it has one.
 @derive(std.Json)
-pub struct Item { pub id: str, pub name: str = "", pub kind: str = "", pub added_by: str = "", pub date: str = "", pub thumb: str = "", pub seconds: Option<f64> = .None }
+pub struct Item {
+    pub id: str, pub name: str = "", pub kind: str = "", pub added_by: str = "", pub date: str = "", pub thumb: str = "", pub seconds: Option<f64> = .None
+    pub invited: u64 = 0, pub public_links: u64 = 0
+}
 
 /// An upload of theirs that stopped part way, which the same file resumes.
 @derive(std.Json)
@@ -18,8 +21,15 @@ pub struct Pending { pub id: str, pub name: str = "" }
 pub struct Clip { pub id: str, pub name: str = "", pub state: str = "", pub note: str = "" }
 
 /// A link showing one item to anyone who has it, until `until`. `id` stops it.
-@derive(std.Json)
+@derive(std.Json, web.Wire)
 pub struct SharedLink { pub id: str, pub item: str = "", pub name: str = "", pub kind: str = "", pub made_by: str = "", pub until: str = "" }
+
+@derive(std.Json, web.Wire)
+pub struct VideoAccess { pub item: str, pub grants: Vec<Invite>, pub links: Vec<SharedLink> }
+
+/// Only a successful check with two empty lists can say nobody has access outside Vault.
+@derive(web.Wire)
+pub enum Access { Checking, Shown(VideoAccess), Failed(str) }
 
 /// Something deleted, until it goes for good on `until`.
 @derive(std.Json)
@@ -138,6 +148,9 @@ pub struct State {
     pub looked_shared: bool = false
     /// The last link made to share, and what was said of it; and whether it's an invitation's, not a public one.
     pub link: str = ""
+    pub link_title: str = ""
+    pub access: Access = .Checking
+    pub check_n: u64 = 0
     pub link_about: str = ""
     pub link_invited: bool = false
     /// The address typed into a video's invitation form (V07), kept when it's refused, and why.
@@ -207,6 +220,8 @@ pub enum Msg {
     Trash(Result<web.Response, web.NetError>)
     Invite(Result<web.Response, web.NetError>)
     Invites(Result<web.Response, web.NetError>)
+    Checked(Result<web.Response, web.NetError>)
+    CheckAccess
     Done(Did, Result<web.Response, web.NetError>)
     /// Time to list again: on a timer, and when the page is shown again or back online (adapter.js).
     Again
@@ -224,10 +239,10 @@ pub enum Msg {
     /// Pause, resume or cancel what's being sent.
     Control(str)
     Go(Screen)
-    StopLink(u64)
+    StopLink(str)
     Restore(u64)
     /// Recipient sharing (V07): take back one invitation from Shared links, or make the public link from the share form instead.
-    StopInvite(u64)
+    StopInvite(str)
     Publish
     Typed
     Quiet
@@ -404,6 +419,8 @@ priv fn State.lock_up(mut s: State) {
     s.progress = ""
     s.ask = .Nothing
     s.link = ""
+    s.link_title = ""
+    s.access = .Checking
     s.load = .Ready
 }
 
@@ -530,8 +547,8 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
         "tool" => {
             let .Some((_, item)) = s.viewing() else { return }
             // A video is shared with people first; its public link is the form's own choice.
-            if t.body == "share" && item.kind == "video" { s.invite_email = ""; s.invite_error = ""; s.ask = .Share(item.id.clone(), item.title()) }
-            else if t.body == "share" { s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
+            if t.body == "share" && item.kind == "video" { s.share(item.id, item.title(), mut c) }
+            else if t.body == "share" { s.link_title = item.title(); s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
             else if t.body == "delete" { s.asked.fetch(mut c, Did.Trashed.key(), web.Request.delete("$ITEMS/${item.id}")) }
         },
         "act" => {
@@ -567,6 +584,20 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
 
 /// A form's field, trimmed.
 priv fn field(f: web.Form, name: str) -> str { (f.get(name) ?? "").trim() }
+
+priv fn State.share(mut s: State, id: str, title: str, mut c: web.Cmds<Msg>) {
+    s.invite_email = ""
+    s.invite_error = ""
+    s.ask = .Share(id.clone(), title.clone())
+    s.check_access(mut c)
+}
+
+priv fn State.check_access(mut s: State, mut c: web.Cmds<Msg>) {
+    let .Share(id, _) = s.ask.clone() else { return }
+    s.check_n += 1
+    s.access = .Checking
+    s.asked.fetch(mut c, "access-${s.check_n}", web.Request.get("$ITEMS/$id/sharing"))
+}
 
 pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
@@ -620,11 +651,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
         .Link(reply) => match reply {
             .Ok(r) => {
                 let .Ok(made) = try std.json.decode<LinkMade>(r.text()) else { return }
-                let .Some((_, item)) = s.viewing() else { return }
+                if s.locked { return }
                 s.link = made.link.clone()
                 s.link_invited = false
-                s.link_about = "Anyone with the link can see ${item.title()} until ${until_day(made.until)}. Shared links lists it."
-                s.bridge.share.again(std.json.encode(LinkToShare { link: made.link.clone(), title: item.title() }))
+                s.link_about = "Anyone with the link can see ${s.link_title} until ${until_day(made.until)}. Shared links lists it."
+                s.bridge.share.again(std.json.encode(LinkToShare { link: made.link.clone(), title: s.link_title.clone() }))
+                s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
                 s.say(s.link_about)
             },
             .Err(e) => s.trouble(e),
@@ -633,6 +665,17 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Ok(r) => if (try std.json.decode<LinksListed>(r.text())).ok() is .Some(l) { s.known.links = l.links.clone(); s.screen = .Links },
             .Err(e) => s.trouble(e),
         },
+        .CheckAccess => s.check_access(mut c),
+        .Checked(reply) => {
+            let .Share(id, _) = s.ask.clone() else { return }
+            match reply {
+                .Ok(r) => {
+                    let .Ok(a) = try std.json.decode<VideoAccess>(r.text()) else { s.access = .Failed(UNREADABLE); return }
+                    if a.item == id { s.access = .Shown(a) }
+                },
+                .Err(e) => if !s.stopped(e) { s.access = .Failed(why(e)) },
+            }
+        },
         .Invite(reply) => match reply {
             .Ok(r) => {
                 s.busy = .Idle
@@ -640,6 +683,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 s.invite_email = ""
                 s.invite_error = ""
                 s.ask = .Sent(made)
+                s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
             },
             // Refused: the form stays with the address typed and why; a 423 locks the page as it does anywhere.
             .Err(e) => { if !s.stopped(e) { s.busy = .Idle; s.invite_error = why(e) } },
@@ -653,13 +697,23 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Err(e) => s.trouble(e),
         },
         .Done(d, reply) => match reply {
-            .Err(e) => s.trouble(e),
+            .Err(e) => if s.ask is .Share(_, _) && (d == .Stopped || d == .Revoked) {
+                if !s.stopped(e) { s.access = .Failed(why(e)) }
+            } else { s.trouble(e) },
             .Ok(_) => match d {
                 .Clipped => { s.say("Making the clip. It will appear beside its video."); s.asked.fetch(mut c, "list", web.Request.get(s.list_path())) },
                 .Trashed => { s.hide(); s.say("Moved to the trash. It can be restored for 30 days."); s.asked.fetch(mut c, "list", web.Request.get(s.list_path())) },
                 .Restored => { s.say("Restored."); s.asked.fetch(mut c, "trash", web.Request.get("$LIST/trash")) },
-                .Stopped => { s.say("Stopped sharing."); s.asked.fetch(mut c, "links", web.Request.get("$LIST/links")) },
-                .Revoked => { s.say("Stopped the invitation. Its link no longer works."); s.asked.fetch(mut c, "grants", web.Request.get("$LIST/grants")) },
+                .Stopped | .Revoked => {
+                    s.say(if d == .Stopped { "Stopped sharing." } else { "Stopped the invitation. Its link no longer works." })
+                    if s.screen == .Links {
+                        if d == .Stopped { s.asked.fetch(mut c, "links", web.Request.get("$LIST/links")) }
+                        else { s.asked.fetch(mut c, "grants", web.Request.get("$LIST/grants")) }
+                    } else if !s.locked {
+                        s.check_access(mut c)
+                        s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
+                    }
+                },
                 .Dropped | .Discarded => s.asked.fetch(mut c, "list", web.Request.get(s.list_path())),
             },
         },
@@ -680,7 +734,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.busy = .Locking
             s.asked.fetch(mut c, "lock", web.Request.post("$LIST/lock", .Json("{}")))
         },
-        .Asking(ask) => { if s.busy == .Idle && !s.locked { s.ask = ask } },
+        .Asking(ask) => if s.busy == .Idle && !s.locked {
+            if ask is .Share(id, name) { s.share(id, name, mut c) } else { s.ask = ask }
+        },
         .Resume(i) => {
             let .Some(p) = s.known.pending.get_cloned(i) else { return }
             if s.busy == .Idle { s.ask = .Resume(p.id.clone(), p.name.clone()) }
@@ -695,13 +751,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.invite_error = ""
         },
         .Publish => {
-            let .Share(id, _) = s.ask.clone() else { return }
+            let .Share(id, title) = s.ask.clone() else { return }
+            s.link_title = title
             s.ask = .Nothing
             s.invite_email = ""
             s.invite_error = ""
             s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/$id/links"))
         },
-        .StopInvite(i) => if s.known.invites.get_cloned(i) is .Some(inv) { s.asked.fetch(mut c, Did.Revoked.key(), web.Request.delete("$LIST/grants/${inv.id}")) },
+        .StopInvite(id) => s.asked.fetch(mut c, Did.Revoked.key(), web.Request.delete("$LIST/grants/$id")),
         .Submit(f) => {
             let ask = s.ask.clone()
             s.ask = .Nothing
@@ -755,12 +812,13 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
             },
         },
-        .StopLink(i) => if s.known.links.get_cloned(i) is .Some(l) { s.asked.fetch(mut c, Did.Stopped.key(), web.Request.delete("$LIST/links/${l.id}")) },
+        .StopLink(id) => s.asked.fetch(mut c, Did.Stopped.key(), web.Request.delete("$LIST/links/$id")),
         .Restore(i) => if s.known.trash.get_cloned(i) is .Some(t) { s.asked.fetch(mut c, Did.Restored.key(), web.Request.post("$ITEMS/${t.id}/restore")) },
         .Typed => c.skip_draw(),
         .Quiet => s.said = "",
         .Asked(reply) => {
             let (key, result) = s.asked.handle(move reply)
+            if key == "access-${s.check_n}" { on(mut s, .Checked(move result), mut c); return }
             let showing = match s.viewer { .Photo(id) => id.clone(), _ => "" }
             if heard_as(key, showing, move result) is .Some(m) { on(mut s, move m, mut c) }
         },

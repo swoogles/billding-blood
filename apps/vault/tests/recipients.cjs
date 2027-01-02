@@ -94,6 +94,7 @@ run(async person => {
   await p.click('dialog.sheet [type=submit]')
   await until('the video is on the timeline', shows(p, 'bars.webm'), LONG)
   const item = sql(`SELECT id FROM vault.items WHERE name = 'bars.webm'`)
+  check('even a small video finishes as a sealed upload', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${item}'`) === 't')
 
   // A refused address says why, keeps what was typed, and a second try goes through. Nothing is made for the first.
   await shareForm(p)
@@ -163,6 +164,10 @@ run(async person => {
   // The public link is only made by its own choice, and it's listed beside the invitations as it always was.
   await shareForm(p)
   check('the public link is not made by opening the form', count('SELECT count(*) FROM vault.links') === 0)
+  await until('Share shows who can already watch the full video', async () => {
+    const t = await sheet(p)
+    return t.includes('cy@example.com') && !t.includes('bo@example.com') && t.includes('saved sections stay private')
+  })
   await p.click('dialog.sheet button:has-text("Anyone with the link")')
   await until('then it is, and shown to copy', async () => await p.locator('dialog.sheet input[name=link]').count() === 1)
   check('one public link, made by that choice', count('SELECT count(*) FROM vault.links') === 1)
@@ -170,6 +175,20 @@ run(async person => {
   await inFilm(p, 'Close')
   await press(p, 'Shared links')
   await until('the public link is listed too', has(p, 'Shared by', 'Stop sharing', 'Shared with cy@example.com'))
+  await press(p, 'Back to the vault')
+  const badge = p.locator('button.access')
+  await until('the tile distinguishes public access and an invitation', async () => (await badge.textContent()) === 'Public + 1')
+  await badge.click()
+  const access = p.locator('dialog.sheet .access-list')
+  await until('both are manageable without playing the video', async () => (await access.innerText()).includes('cy@example.com') &&
+    (await access.innerText()).includes('Anyone with the link') && !(await p.locator('#film').count()))
+  await access.getByText('Stop link').click()
+  await until('stopping the public link leaves the named invitation', async () => (await badge.textContent()) === 'Shared · 1' &&
+    (await access.innerText()).includes('cy@example.com') && !(await access.innerText()).includes('Anyone with the link'))
+  await access.getByRole('button', { name: 'Revoke', exact: true }).click()
+  await until('revoking the last invitation removes the badge', async () => (await access.innerText()).includes('Vault members only') &&
+    !(await badge.count()) && count('SELECT count(*) FROM vault.video_grants WHERE revoked_at IS NULL') === 0)
+  await p.locator('dialog.sheet [data-cancel]').click()
 
   // Signing out clears this browser's copies first, then goes on; the page waits for that to land.
   await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), signOut(p)])

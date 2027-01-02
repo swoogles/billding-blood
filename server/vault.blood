@@ -61,6 +61,7 @@ const VAULT_CLIP: u32 = 1517
 const VAULT_CLIP_DROP: u32 = 1518
 const VAULT_SECTIONS: u32 = 1533
 const VAULT_SAVE_SECTIONS: u32 = 1534
+const VAULT_ACCESS: u32 = 1535
 
 /// How long an unlock lasts after the last request, and a challenge after it's handed out.
 priv const UNLOCK_SECONDS: i64 = 3600
@@ -86,6 +87,7 @@ pub fn vault_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     work(mut b, .Post, "/api/vault/items/{id}/clips", VAULT_CLIP)?
     work(mut b, .Get, "/api/vault/items/{id}/sections", VAULT_SECTIONS)?
     work(mut b, .Put, "/api/vault/items/{id}/sections", VAULT_SAVE_SECTIONS)?
+    work(mut b, .Get, "/api/vault/items/{id}/sharing", VAULT_ACCESS)?
     work(mut b, .Delete, "/api/vault/clips/{id}", VAULT_CLIP_DROP)?
     vault_upload_routes(mut b)?
     vault_share_routes(mut b)?
@@ -132,6 +134,7 @@ priv struct VaultListed { locked: bool, has_passkey: bool, items: Vec<VaultItem>
 priv struct VaultItem {
     id: str, kind: str, mime: str, bytes: u64, name: str, added_by: str, date: str,
     has_thumb: bool, width: u64, height: u64, seconds: Option<f64>, thumb: str = "",
+    invited: u64, public_links: u64,
 }
 
 /// How many come at a time, and how many at most when a page that has had several asks for them all again.
@@ -149,7 +152,9 @@ priv fn vault_items(config: Config, page: VaultPage, now: i64) -> (Vec<VaultItem
         WITH upto AS (SELECT coalesce(taken_at, added_at) AS at, id FROM vault.items WHERE id = $$2)
         SELECT id, kind, mime, bytes, name, added_by, to_json(coalesce(taken_at, added_at))#>>'{}',
                has_thumb::int, coalesce(width, 0), coalesce(height, 0), seconds,
-               (NOT EXISTS (SELECT 1 FROM upto) OR (coalesce(taken_at, added_at), id) >= (SELECT at, id FROM upto))::int
+               (NOT EXISTS (SELECT 1 FROM upto) OR (coalesce(taken_at, added_at), id) >= (SELECT at, id FROM upto))::int,
+               (SELECT count(*) FROM vault.video_grants g WHERE g.item_id = items.id AND g.revoked_at IS NULL AND g.expires_at > now()),
+               (SELECT count(*) FROM vault.links l WHERE l.item_id = items.id AND l.revoked_at IS NULL AND l.expires_at > now())
         FROM vault.items WHERE deleted_at IS NULL AND ($$1 = '' OR
           (coalesce(taken_at, added_at), id) < (SELECT coalesce(taken_at, added_at), id FROM vault.items WHERE id = $$1))
         ORDER BY coalesce(taken_at, added_at) DESC, id DESC LIMIT $$3::int
@@ -164,6 +169,7 @@ priv fn vault_items(config: Config, page: VaultPage, now: i64) -> (Vec<VaultItem
         items.push(VaultItem { id: id.clone(), kind: text_at(row, 1), mime: text_at(row, 2), bytes: number_at(row, 3),
             name: text_at(row, 4), added_by: txt.first_name(text_at(row, 5)), date: text_at(row, 6),
             has_thumb, width: number_at(row, 8), height: number_at(row, 9),
+            invited: number_at(row, 12), public_links: number_at(row, 13),
             seconds: if opt_at(row, 10) is .Some(s) { (try std.num.parse_f64(s)).ok() } else { .None },
             thumb: if has_thumb && config.bucket is .Some(b) { thumb_link(b, id, now) } else { "" } })
     }
@@ -373,6 +379,8 @@ pub fn answer_vault(config: Config, req: http.Request, route: u32, me: str) -> h
         vault_clip(req, who)?
     } else if route == VAULT_SECTIONS || route == VAULT_SAVE_SECTIONS {
         vault_sections(req, who, route == VAULT_SAVE_SECTIONS)?
+    } else if route == VAULT_ACCESS {
+        vault_access(req.param(0) ?? "")?
     } else if route == VAULT_CLIP_DROP {
         vault_clip_drop(req.param(0) ?? "", who)?
     } else if route == VAULT_MEDIA {

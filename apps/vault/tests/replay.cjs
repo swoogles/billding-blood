@@ -6,6 +6,7 @@
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/replay.cjs
 if (process.env.BROWSER === 'webkit') { console.log('skipped in WebKit: it keeps no copies here (failures.cjs checks what it can)'); process.exit(0) }
 const crypto = require('crypto')
+const fs = require('fs')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
 const { run, sql, check, until, held, hold, bucketStats, resetBucketStats, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 const { fingerprint } = require('./lib/passkey.cjs')
@@ -95,8 +96,12 @@ run(async person => {
   held.set(KEY(ITEM), { type: 'video/webm', bytes: BYTES })
   held.set(KEY(BIG), { type: 'video/webm', bytes: crypto.randomBytes(BIG_SIZE) })
   sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, width, height, seconds, multipart_complete) VALUES
-    ('${ITEM}', 'video', 'video/webm', ${BYTES.length}, 'bars.webm', '${MEMBER}', 320, 240, 20, true),
+    ('${ITEM}', 'video', 'video/webm', ${BYTES.length}, 'bars.webm', '${MEMBER}', 320, 240, 20, false),
     ('${BIG}', 'video', 'video/webm', ${BIG_SIZE}, 'long.webm', '${MEMBER}', 320, 240, 20, true)`)
+  // A finished clip, like a completed multipart upload, has no remaining writer.
+  sql(`UPDATE vault.items SET clip_of = '${BIG}' WHERE id = '${ITEM}';
+    INSERT INTO vault.clips (id, source_id, start_ms, end_ms, made_by, state)
+    VALUES ('${ITEM}', '${BIG}', 0, 20000, '${MEMBER}', 'ready')`)
 
   // A member keeps the video in this browser, from its choices.
   const member = await person('vault', MEMBER, HOME)
@@ -153,6 +158,7 @@ run(async person => {
     ('${GRANT}', '${ITEM}', '${RECIPIENT}', '${MEMBER}', now(), now() + interval '1 hour')`)
   const bo = await person('vault', RECIPIENT, `/watch/${GRANT}`)
   await until('their page offers Save', async () => (await bo.locator('#save').textContent()).includes('Save to device'), LONG * 2)
+  check('saving is the primary choice before a download', await bo.locator('#save.primary').count() === 1)
   await bo.locator('#save').click()
   await until('their choices come up', () => choice(bo, 'Keep in this browser').isVisible(), LONG)
   await choice(bo, 'Keep in this browser').click()
@@ -165,11 +171,15 @@ run(async person => {
   await replay(bq, bt, 'recipient', {
     open: async () => {
       await until('their page offers Watch', async () => !(await bq.locator('#watch').isDisabled()), LONG * 2)
+      check('the saved copy is offered first on return', await bq.locator('#watch.primary').innerText() === 'Play saved copy')
       await bq.locator('#watch').click()
     },
     prepare: async () => {
       await bq.locator('#save').click()
       await until('their copy is offered, and a file to use', async () => await choice(bq, 'Play saved copy').count() === 1 && await choice(bq, 'Use a file you have…').count() === 1, LONG)
+      const [download] = await Promise.all([bq.waitForEvent('download'), choice(bq, 'Download').click()])
+      check('exporting the saved video uses the local bytes', fs.readFileSync(await download.path()).equals(BYTES))
+      zero(bt, 'exporting the local copy')
     },
     pick: () => panel(bq).locator('input[type=file]').setInputFiles(BARS_FILE),
   })

@@ -196,7 +196,7 @@ run(async person => {
   await until('their page offers Watch and Save', async () => !(await bo.locator('#watch').isDisabled()) && (await bo.locator('#save').textContent()).includes('Save to device'), LONG * 2)
   check('Save shows the size of the original', (await bo.locator('#save').textContent()) === 'Save to device (134 kB)', await bo.locator('#save').textContent())
   const their = await bo.locator('main button').allInnerTexts()
-  check('no member controls, library, or other video on their page', their.every(t => ['Watch', 'Save to device (134 kB)'].includes(t)) &&
+  check('no member controls, library, or other video on their page', their.every(t => ['Stream now', 'Save to device (134 kB)'].includes(t)) &&
     !(await bo.content()).includes('other.webm') && (await bo.locator('button.tile').count()) === 0, their)
   check('the page is served no-store, no referrer, with its own scripts only', await bo.request.get(ORIGIN + watch).then(r =>
     r.headers()['cache-control'] === 'private, no-store' && r.headers()['referrer-policy'] === 'no-referrer' && /script-src 'self'/.test(r.headers()['content-security-policy'])))
