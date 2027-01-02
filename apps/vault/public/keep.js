@@ -29,6 +29,9 @@ const NOTES = {
   quota: () => 'There isn’t room in this browser for it. Keeping a copy needs about twice the video’s size free while it’s made. Free some space, or download it instead.',
   busy: () => 'It’s already being kept in another tab.',
   unsupported: () => 'This browser can’t keep videos here. Download it instead.',
+  'range-hidden': c => 'Vault’s storage server didn’t expose the byte range needed to verify this video. ' +
+    (c.done ? `${size(c.done)} saved. Continue saving later.` : 'Nothing saved. Try again later.') +
+    ' Download saves a separate file that you’ll need to select each time.',
   failed: c => c.state === 'partial' ? 'Keeping stopped. Continue picks up where it stopped.' : 'Couldn’t keep it. Try again.',
 }
 

@@ -5,7 +5,7 @@
 // save and discards what it had. One tab at a time per original (a Web Lock). Nothing here logs a link.
 import { PART_BYTES, LocalMediaError, prepare, resolve, rootOfDigests } from './local-media.js'
 
-export const RESULTS = ['ready', 'paused', 'cancelled', 'denied', 'changed', 'quota', 'busy', 'unsupported', 'failed']
+export const RESULTS = ['ready', 'paused', 'cancelled', 'denied', 'changed', 'quota', 'busy', 'unsupported', 'range-hidden', 'failed']
 // A link is renewed this long before its own expiry, so no slice starts on a link that runs out during it.
 const RENEW_BEFORE_MS = 15_000
 const RETRIES = 2
@@ -131,7 +131,7 @@ async function sliceBytes(link, d0, n, retries, ctl) {
       if (res.status !== 206) { await dropBody(res); throw new Error(`status ${res.status}`) }
       const header = res.headers.get('Content-Range')
       // Without a readable Content-Range the bytes can't be checked, so managed range saves don't run at all.
-      if (header === null) { await dropBody(res); throw new Halt('unsupported') }
+      if (header === null) { await dropBody(res); throw new Halt('range-hidden') }
       if (!matchesRange(header, start, end, d0.bytes)) { await dropBody(res); throw new Halt('changed') }
       return await readExactly(res, want)
     } catch (err) {
@@ -155,8 +155,10 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
     throw err
   }
   const link = { d, renew, expires: expiryOf(d) }
+  let committed = false
   try {
     let { done, digests } = await sink.checkpoint()
+    committed = done > 0
     for (let n = digests.length; n < slices(d.bytes); n++) {
       if (ctl.cancelled) throw new Stop()
       if (ctl.paused) throw new Stop()
@@ -166,6 +168,7 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
       digests = [...digests, hex(await sha256(bytes))]
       done = end + 1
       await sink.commit(done, digests)
+      committed = true
       await progress?.(done, d.bytes)
     }
     const { state } = await sink.finish(await rootOfDigests(digests))
@@ -176,7 +179,8 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
       return 'paused'
     }
     const why = outcome(err)
-    if (why === 'denied' || why === 'changed') await sink.abort().catch(() => {})
+    // An empty record would misleadingly offer Remove. Keep verified progress for a later retry.
+    if (why === 'denied' || why === 'changed' || (why === 'range-hidden' && !committed)) await sink.abort().catch(() => {})
     return why
   }
 }

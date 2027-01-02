@@ -54,6 +54,12 @@ run(async person => {
     check('and keeps nothing here', await nothingKept(member))
     await choice(member, 'Close').click()
   } else {
+    hold.hideContentRange.add(KEY(ITEM))
+    await choice(member, 'Keep in this browser').click()
+    await until('hidden byte ranges are reported as a server issue', async () => (await said(member)).includes('storage server'), LONG)
+    check('an empty save leaves nothing to remove and the same browser can retry', await nothingKept(member) &&
+      await choice(member, 'Remove').count() === 0 && await choice(member, 'Keep in this browser').isVisible())
+    hold.hideContentRange.delete(KEY(ITEM))
     // Keep in this browser: made from the bucket into this browser's own storage, and then it's the copy that plays.
     await choice(member, 'Keep in this browser').click()
     await until('kept in this browser', async () => (await said(member)).includes('Kept in this browser'), LONG * 2)

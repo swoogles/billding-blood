@@ -422,14 +422,24 @@ run(async person => {
     await p.context().close()
   }
 
-  // ---- A bucket that doesn't expose Content-Range: the save is unsupported, not attempted blind.
+  // ---- A hidden Content-Range is a storage response problem, independent of browser support.
   {
     reset()
     const f = await item(vaultSite)
     const p = await fresh()
     hold.hideContentRange.add(f.key)
     const result = await p.evaluate(() => window.start())
-    check('without a readable Content-Range a save says unsupported and keeps no bytes', result === 'unsupported' && (await copies(p)).length === 0 && counted(f.key).requests === 1, { result, stats: counted(f.key) })
+    check('without a readable Content-Range a save identifies the missing header and keeps no bytes', result === 'range-hidden' && (await copies(p)).length === 0 && counted(f.key).requests === 1, { result, stats: counted(f.key) })
+    hold.hideContentRange.delete(f.key)
+    hook = async done => { if (done === PART) hold.hideContentRange.add(f.key) }
+    const interrupted = await p.evaluate(() => window.start())
+    check('a hidden header later leaves the first verified slice intact', interrupted === 'range-hidden' && (await st(p)).done === PART)
+    hook = null
+    hold.hideContentRange.delete(f.key)
+    resetBucketStats(f.key)
+    const retried = await p.evaluate(() => window.start())
+    check('after the server fix the same browser downloads only the missing slices', retried === 'ready' &&
+      JSON.stringify(counted(f.key).ranges) === JSON.stringify([rangeOf(1), rangeOf(2)]))
     quiet('hidden Content-Range', p)
     await p.context().close()
   }
