@@ -58,12 +58,12 @@ Three costs in `sendParts` today:
 | ID | State | Needs | Role | Areas | Owner/branch | Evidence or next action |
 |---|---|---|---|---|---|---|
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
-| U2 | OPEN | U1 | lead | bench | - | Baseline on a Tigris test bucket from home Wi-Fi |
+| U2 | CLAIMED | U1 | lead | bench | lead/plan-vault-upload-U2 | Opus lead: create test bucket, bench script, baseline |
 | U3 | OPEN | U2 | worker | upload-client,upload-server | - | Send parts three or four at a time |
 | U4 | OPEN | U3 | worker | upload-client,upload-server | - | Sign many parts per request |
 | U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
-| U7 | OPEN | U1 | worker | share-in | - | Simulate a near-20 GB share into the worker |
+| U7 | CLAIMED | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Haiku worker: probe 1–19 GB shares in Chromium |
 | U9 | OPEN | U2 | worker | save-client | - | Read several ranges at once when saving |
 | U8 | OPEN | U6,U7 | lead | docs | - | Publish measured numbers and watch production |
 
@@ -161,3 +161,6 @@ Lead also fixed `e2e/bucket_transfer.cjs` and `e2e/media_transfer.cjs`, broken o
 `vault/save`, but the lead reproduced the same failure on plain main run alone and saw it pass through
 `e2e/all.cjs` on the branch (load, not this change). S 179 checks, M, vault/save, share_in, replay,
 bucket_transfer and media_transfer in both browsers, all good.
+
+2027-01-01 · U2 OPEN → CLAIMED · lead, plan-vault-upload-U2 from bc35860. U7 OPEN → CLAIMED ·
+`claude-agent/haiku`, plan-vault-upload-U7 from bc35860. Next: lead builds the bench; worker probes share-in.
