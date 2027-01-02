@@ -123,6 +123,23 @@ run(async person => {
     await until('it says why', has(p, "doesn't have room"))
     await until('its outcome is logged as room', () => logged('room'))
 
+    // A file that reads in empty, as Chromium's form data does for one past about 2.1 GB: refused as failed, and nothing is kept. The
+    // worker's form data is stood in for, and put back after.
+    await w2.evaluate(() => {
+      self.realFormData ??= Request.prototype.formData
+      Request.prototype.formData = async function () {
+        const got = await self.realFormData.call(this), empty = new FormData()
+        for (const [key, value] of got) empty.append(key, value instanceof File ? new File([], value.name, { type: value.type }) : value)
+        return empty
+      }
+    })
+    const torn = await share(p, ['torn.png'])
+    check('a file that reads in empty is refused, and nothing is kept', torn.includes('shared=0&why=failed') && (await kept(p)) === '', { torn, kept: await kept(p) })
+    await until('its outcome is logged as failed', () => logged('failed'))
+    await w2.evaluate(() => { Request.prototype.formData = self.realFormData })
+    await p.goto(torn)
+    await until('it says why', has(p, "couldn't be kept on this device"))
+
     // A normal share is offered by name, and added.
     const normal = await share(p, ['shared-1.png', 'shared-2.png'])
     check('a normal share is kept and offered', normal.includes('shared=1') && (await kept(p)) === 'shared-1.png,shared-2.png', { normal, kept: await kept(p) })

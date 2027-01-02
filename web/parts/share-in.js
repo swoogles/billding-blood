@@ -40,10 +40,12 @@ const putShared = files => writeShared('in', files)
 const READING = 'reading'
 // Reads the share and keeps it, or refuses it: gives what became of it, `kept`, `big`, `room` or `failed`.
 const keepFiles = async request => {
-  const files = (await request.formData()).getAll('media').filter(f => f instanceof File && f.size > 0)
+  const media = (await request.formData()).getAll('media'), files = media.filter(f => f instanceof File && f.size > 0)
   const bytes = files.reduce((n, f) => n + f.size, 0)
   let why = ''
-  if (files.some(f => f.size > SHARE_MOST)) why = 'big'
+  // Chromium's form data has come through empty for a file past about 2.1 GB (and the worker died at 19 GB): such a share is refused, not kept without it.
+  if (media.some(f => f instanceof File && f.name && f.size === 0)) why = 'failed'
+  else if (files.some(f => f.size > SHARE_MOST)) why = 'big'
   else if (!await roomFor(bytes)) why = 'room'
   if (why) {
     await putShared(null) // what was offered before goes too, so nothing is left kept
