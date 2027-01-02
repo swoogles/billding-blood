@@ -56,7 +56,8 @@ run(async person => {
       FileSystemFileHandle.prototype.createWritable = async () => { throw new DOMException('Blocked', 'NotAllowedError') }
     })
     await tile(member, 'bars.webm')
-    await until('a blocked write is identified before downloading', async () => (await said(member)).includes('allow site data'), LONG)
+    // Shown, too: the closed panel still holds the words of the last one, which say the same.
+    await until('a blocked write is identified before downloading', async () => await shown(member) && (await said(member)).includes('allow site data'), LONG)
     check('write check costs no video data', !media.length && !bucketStats(KEY(ITEM)).requests)
     await closeAll(member)
     await member.evaluate(() => { FileSystemFileHandle.prototype.createWritable = window.writeFile })
