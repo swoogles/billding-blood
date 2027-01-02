@@ -13,14 +13,15 @@ async function fixture(site) {
   const id = randomUUID(), key = `local/vault/originals/${id}`
   const token = randomBytes(32).toString('base64url')
   const hash = createHash('sha256').update(token).digest('hex')
-  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
-       VALUES ('${id}', 'video', '${MIME}', ${PAYLOAD.length}, 'test.mp4', 'tester@example.com');
+  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, multipart_complete)
+       VALUES ('${id}', 'video', '${MIME}', ${PAYLOAD.length}, 'test.mp4', 'tester@example.com', true);
        INSERT INTO vault.links (token_hash, item_id, made_by, expires_at)
        VALUES ('${hash}', '${id}', 'tester@example.com', now() + interval '1 hour');`)
   held.set(key, { type: MIME, bytes: PAYLOAD })
-  const response = await fetch(`${site}/s/${token}/file`, { redirect: 'manual' })
-  assert.equal(response.status, 302)
-  const url = response.headers.get('location')
+  // A shared video's file route answers a descriptor with a signed range GET for `save` (an original finished in parts) (server/vault_shares.blood).
+  const response = await fetch(`${site}/s/${token}/file?use=save`)
+  assert.equal(response.status, 200)
+  const { url } = await response.json()
   assert.ok(url, 'fixture gets a signed GET')
   assert.ok(new URL(url).origin === `http://127.0.0.1:${keeper.address().port}`, 'signed GET targets the local bucket')
   return { key, url }

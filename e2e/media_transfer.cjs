@@ -84,9 +84,11 @@ async function linkNow() {
   const f = current
   linkCalls++
   if (hold.signedAfter > Date.now()) await nap(hold.signedAfter - Date.now())
-  const res = await fetch(`${f.site}/s/${f.token}/file`, { redirect: 'manual' })
-  if (res.status !== 302) return { ok: false, status: res.status }
-  return { ok: true, d: { account: ACCOUNT, item: f.id, version: f.version, bytes: f.size, mime: MIME, name: 'test.mp4', seconds: f.seconds ?? 300, url: res.headers.get('location') } }
+  // A shared video's file route answers a descriptor with a signed range GET for `save` (server/vault_shares.blood); only its link is used here.
+  const res = await fetch(`${f.site}/s/${f.token}/file?use=save`)
+  if (res.status !== 200) return { ok: false, status: res.status }
+  const { url } = await res.json()
+  return { ok: true, d: { account: ACCOUNT, item: f.id, version: f.version, bytes: f.size, mime: MIME, name: 'test.mp4', seconds: f.seconds ?? 300, url } }
 }
 
 // An original in the bucket, with a link that the site signs. The bytes are random, so nothing real is in the test.
@@ -94,8 +96,8 @@ async function item(site, size = SIZE) {
   const id = randomUUID(), key = `local/vault/originals/${id}`
   const token = randomBytes(32).toString('base64url'), hash = createHash('sha256').update(token).digest('hex')
   const bytes = randomBytes(size)
-  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by)
-       VALUES ('${id}', 'video', '${MIME}', ${size}, 'test.mp4', 'tester@example.com');
+  sql(`INSERT INTO vault.items (id, kind, mime, bytes, name, added_by, multipart_complete)
+       VALUES ('${id}', 'video', '${MIME}', ${size}, 'test.mp4', 'tester@example.com', true);
        INSERT INTO vault.links (token_hash, item_id, made_by, expires_at)
        VALUES ('${hash}', '${id}', 'tester@example.com', now() + interval '1 hour');`)
   held.set(key, { type: MIME, bytes })
