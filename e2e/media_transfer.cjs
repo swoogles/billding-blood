@@ -5,7 +5,7 @@
 // arithmetic run; the copy scenes are skipped, as e2e/local_media.cjs skips them.
 const { createHash, randomBytes, randomUUID } = require('node:crypto')
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
-const { bucketStats, resetBucketStats, check, held, hold, keeper, nap, run, sql } = require('./harness.cjs')
+const { bucketStats, resetBucketStats, check, held, hold, keeper, LONG, nap, run, sql, until } = require('./harness.cjs')
 
 const MIME = 'video/mp4', ACCOUNT = 'acct-e2e-media', PART = 8 * 1024 * 1024, SIZE = 2 * PART + 17
 const EMPTY = { requests: 0, ranges: [], bytes: 0, interrupted: 0, expired: 0 }
@@ -78,7 +78,9 @@ window.start = async ({ target = 'opfs', retries, fake, cancelFirst = false } = 
   const options = {}
   if (retries !== undefined) options.retries = retries
   if (fake) { options.prepare = fakePrepare; fakeRanges(fake) }
-  const t = MT.transfer(d, target === 'picked' ? await window.picked() : 'opfs', window.renew, async done => { await window.tick(done) }, options)
+  // A fake original has nothing to renew against here: its own descriptor is its renewal.
+  const renew = fake ? async () => d : window.renew
+  const t = MT.transfer(d, target === 'picked' ? await window.picked() : 'opfs', renew, async done => { await window.tick(done) }, options)
   window.current = t
   if (cancelFirst) t.cancel()
   return t.result
@@ -144,6 +146,7 @@ const copies = p => p.evaluate(() => window.copies())
 
 function reset() {
   hold.signedAfter = 0
+  hold.halfway = ''
   hold.hideContentRange.clear()
   hold.interruptAfter.clear()
   hold.interruptOn.clear()
@@ -355,8 +358,8 @@ run(async person => {
     linkCalls = 0
     const result = await p.evaluate(() => window.start())
     check('a link that lasts 5 s is renewed before its reads, and the save is ready', result === 'ready', result)
-    check('no read is refused, and one renewal serves all the reads started together',
-      JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 3, ranges: [rangeOf(0), rangeOf(1), rangeOf(2)], bytes: SIZE }) && linkCalls === 2, { stats: counted(f.key), linkCalls })
+    check('no read is refused, and one renewal serves all the reads started together, then one more confirms the copy before it is kept',
+      JSON.stringify(counted(f.key)) === JSON.stringify({ ...EMPTY, requests: 3, ranges: [rangeOf(0), rangeOf(1), rangeOf(2)], bytes: SIZE }) && linkCalls === 3, { stats: counted(f.key), linkCalls })
     quiet('a short link', p)
     await p.context().close()
   }
@@ -375,6 +378,26 @@ run(async person => {
       counted(f.key).requests === 3 && counted(f.key).expired === 2, counted(f.key))
     check('and keeps nothing: no copy and no record', (await st(p)).state === 'missing' && (await copies(p)).length === 0, { st: await st(p), copies: await copies(p) })
     quiet('a revoked share', p)
+    await p.context().close()
+  }
+
+  // ---- Revoked once every read is already in flight: the reads were sent on a link that was still good, so each finishes. The
+  // save still stops as denied and keeps nothing, because the link is checked again before the copy is kept.
+  {
+    reset()
+    const f = await item(vaultSite)
+    const p = await fresh()
+    hold.halfway = f.key
+    resetBucketStats(f.key)
+    const running = p.evaluate(() => window.start())
+    await until('every read is sent, and held half way', () => counted(f.key).requests === 3, LONG)
+    revoke(f)
+    expireNow()
+    hold.halfway = ''
+    const result = await running
+    check('a share revoked with every read in flight stops the save as denied, and keeps nothing', result === 'denied' &&
+      (await st(p)).state === 'missing' && (await copies(p)).length === 0, { result, st: await st(p) })
+    quiet('a revoked share with reads in flight', p)
     await p.context().close()
   }
 

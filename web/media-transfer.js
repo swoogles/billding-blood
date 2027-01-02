@@ -173,7 +173,9 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
   let committed = false, failure = null, next = 0
   const read = n => {
     const pending = sliceBytes(link, d, n, retries, ctl).catch(err => {
-      if (!failure && !(err instanceof Stop) && !ctl.controller.signal.aborted) failure = err
+      // The first real failure is the answer, even when another read has already stopped the rest: only the person's own
+      // pause or cancel is not a failure.
+      if (!failure && !(err instanceof Stop) && !ctl.paused && !ctl.cancelled) failure = err
       ctl.controller.abort()
       throw err
     })
@@ -202,6 +204,9 @@ async function copyKept(d, renew, progress, ctl, open, retries) {
       committed = true
       await progress?.(done, d.bytes)
     }
+    // Every read may have been sent on a link that was still good, and finished after the original was taken away. One renewal
+    // before the copy is kept confirms it is still ours: a refusal stops the save as it would have on the next slice.
+    await renewing(link, d)
     const { state } = await sink.finish(await rootOfDigests(digests))
     if (state !== 'ready') return 'changed'
     ctl.saved?.({ bytes: d.bytes - from, seconds: (performance.now() - began) / 1000, slices: count - first, resumed: from > 0 })
