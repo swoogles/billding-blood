@@ -149,6 +149,8 @@ pub struct State {
     /// The last link made to share, and what was said of it; and whether it's an invitation's, not a public one.
     pub link: str = ""
     pub link_title: str = ""
+    pub preferred: str = ""
+    pub preferred_name: str = ""
     pub access: Access = .Checking
     pub check_n: u64 = 0
     pub link_about: str = ""
@@ -420,6 +422,8 @@ priv fn State.lock_up(mut s: State) {
     s.ask = .Nothing
     s.link = ""
     s.link_title = ""
+    s.preferred = ""
+    s.preferred_name = ""
     s.access = .Checking
     s.load = .Ready
 }
@@ -548,8 +552,16 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
             let .Some((_, item)) = s.viewing() else { return }
             // A video is shared with people first; its public link is the form's own choice.
             if t.body == "share" && item.kind == "video" { s.share(item.id, item.title(), mut c) }
-            else if t.body == "share" { s.link_title = item.title(); s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
+            else if t.body == "share" { s.preferred = ""; s.link_title = item.title(); s.asked.fetch(mut c, "share", web.Request.post("$ITEMS/${item.id}/links")) }
             else if t.body == "delete" { s.asked.fetch(mut c, Did.Trashed.key(), web.Request.delete("$ITEMS/${item.id}")) }
+        },
+        "share-cut" => {
+            let .Some((_, item)) = s.viewing() else { return }
+            let .Ok(cut) = try std.json.decode<PreferredCut>(t.body) else { return }
+            if item.id != cut.item || item.kind != "video" { return }
+            s.share(item.id, item.title(), mut c)
+            s.preferred = cut.id
+            s.preferred_name = cut.name
         },
         "act" => {
             let words = t.body.split(" ")
@@ -585,7 +597,16 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
 /// A form's field, trimmed.
 priv fn field(f: web.Form, name: str) -> str { (f.get(name) ?? "").trim() }
 
+@derive(std.Json)
+priv struct PreferredCut { item: str, id: str, name: str }
+
+priv fn State.start_at(s: State, link: str) -> str {
+    if s.preferred.is_empty() { link.clone() } else { "$link?cut=${txt.url_part(s.preferred)}" }
+}
+
 priv fn State.share(mut s: State, id: str, title: str, mut c: web.Cmds<Msg>) {
+    s.preferred = ""
+    s.preferred_name = ""
     s.invite_email = ""
     s.invite_error = ""
     s.ask = .Share(id.clone(), title.clone())
@@ -652,10 +673,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             .Ok(r) => {
                 let .Ok(made) = try std.json.decode<LinkMade>(r.text()) else { return }
                 if s.locked { return }
-                s.link = made.link.clone()
+                s.link = s.start_at(made.link)
                 s.link_invited = false
                 s.link_about = "Anyone with the link can see ${s.link_title} until ${until_day(made.until)}. Shared links lists it."
-                s.bridge.share.again(std.json.encode(LinkToShare { link: made.link.clone(), title: s.link_title.clone() }))
+                s.bridge.share.again(std.json.encode(LinkToShare { link: s.link.clone(), title: s.link_title.clone() }))
                 s.asked.fetch(mut c, "list", web.Request.get(s.list_path()))
                 s.say(s.link_about)
             },
@@ -777,9 +798,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 },
                 // Passed on now, through the share sheet; what was said of it is the same as for a public link.
                 .Sent(made) => {
-                    s.link = made.link.clone()
+                    s.link = s.start_at(made.link)
                     s.link_invited = true
-                    s.bridge.share.again(std.json.encode(LinkToShare { link: made.link.clone(), title: made.name.clone() }))
+                    s.bridge.share.again(std.json.encode(LinkToShare { link: s.link.clone(), title: made.name.clone() }))
                 },
                 .Clip(id, from, to, _) => {
                     let body = std.json.encode(ClipAsk { from: (try std.num.parse_f64(from)).ok() ?? 0.0, to: (try std.num.parse_f64(to)).ok() ?? 0.0, name: field(f, "name") })

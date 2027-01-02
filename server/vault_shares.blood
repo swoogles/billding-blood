@@ -8,6 +8,7 @@ const VAULT_LINKS: u32 = 1520
 const VAULT_LINK_STOP: u32 = 1521
 const VAULT_SHARED: u32 = 1522
 const VAULT_SHARED_FILE: u32 = 1523
+const VAULT_SHARED_CUTS: u32 = 1538
 
 /// How long a link lasts, and its file's bucket link.
 priv const SHARE_DAYS: u64 = 7
@@ -21,6 +22,7 @@ pub fn vault_share_routes(mut b: http.RouterBuilder) fails { http.RouteConflict 
     work(mut b, .Delete, "/api/vault/links/{id}", VAULT_LINK_STOP)?
     work(mut b, .Get, "/s/{token}", VAULT_SHARED)?
     work(mut b, .Get, "/s/{token}/file", VAULT_SHARED_FILE)?
+    work(mut b, .Get, "/s/{token}/cuts", VAULT_SHARED_CUTS)?
 }
 
 /// A new link, as the share sheet passes it on.
@@ -104,6 +106,11 @@ pub fn vault_shared(config: Config, req: http.Request, route: u32, token: str) -
     let .Ok(item) = found else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
     let .Some((id, kind, name)) = item else { return shared_page(404, "This link has expired.") }
     if route == VAULT_SHARED { return shared_page(200, shared_body(token, kind, name)) }
+    if route == VAULT_SHARED_CUTS {
+        if kind != "video" { return shared_page(404, "No video.") }
+        let reply = video_cuts(id, "", "") ?? return shared_page(503, "Try again later.")
+        return reply.with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer")
+    }
     let .Some(bucket) = config.bucket else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
     let key = "vault/originals/$id"
     let at = std.sys.Clock.wall()
@@ -125,7 +132,9 @@ priv fn shared_item(hash: str) -> Option<(str, str, str)> needs { Db } fails { D
 /// The photo or video, and a Download link: nothing about the vault, its people or anything else in it.
 pub fn shared_body(token: str, kind: str, name: str) -> str {
     let file = "/s/$token/file"
-    let shown = if kind == "video" { "<video controls playsinline preload=metadata src=\"$file\"></video>" } else { "<img src=\"$file\" alt=\"${escaped(name)}\">" }
+    let shown = if kind == "video" {
+        "<link rel=\"stylesheet\" href=\"/next/theme.css\"><link rel=\"stylesheet\" href=\"/next/cuts.css\"><video controls playsinline preload=metadata src=\"$file\"></video><div id=\"cuts\"></div><script type=\"module\" src=\"/next/public-cuts.js\"></script>"
+    } else { "<img src=\"$file\" alt=\"${escaped(name)}\">" }
     "$shown<a href=\"$file?download=1\" download>Download</a>"
 }
 
@@ -136,6 +145,6 @@ priv fn shared_page(status: u16, body: str) -> http.Response {
         """
     // The file comes from the bucket, wherever that is, through the redirect above.
     http.Response.text(status, page).with_content_type("text/html; charset=utf-8")
-        .with_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src *; media-src *; frame-ancestors 'none'; base-uri 'none'")
+        .with_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src *; media-src *; frame-ancestors 'none'; base-uri 'none'")
         .with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer").with_header("X-Robots-Tag", "noindex")
 }

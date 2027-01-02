@@ -2,40 +2,81 @@ namespace billding
 
 @derive(Copy, std.Json)
 struct VaultSection { from: f64, to: f64 }
-@derive(std.Json)
-struct VaultSections { revision: u64, ranges: Vec<VaultSection> }
 
-/// A single ordered list per member and video. Even an empty list keeps its revision,
-/// so an old tab can't bring back sections removed on another device.
+@derive(std.Json)
+priv struct CutEdit {
+    id: str, revision: u64, name: str, ranges: Vec<VaultSection>, remove: bool = false,
+}
+
+@derive(std.Json)
+priv struct CutShown {
+    id: str, revision: u64, name: str, ranges: Vec<VaultSection>, author: str, mine: bool,
+}
+
+@derive(std.Json)
+priv struct CutsShown { cuts: Vec<CutShown>, selected: str }
+
+/// The caller authorizes one video. Never send account addresses or invitation IDs with a cut.
+/// A public link shows no member names.
+fn video_cuts(item: str, who: str, selected: str) -> http.Response needs { Db } fails { DbFailed } {
+    let rows = Db.query("vault-cuts", """
+        SELECT id, revision, name, ranges::text, owner FROM vault.sections
+        WHERE item_id = $$1 ORDER BY (owner = $$2) DESC, created_at, id
+        """, [t(item), t(who)])?
+    let cuts: Vec<CutShown> = []
+    for row in rows.rows {
+        let owner = text_at(row, 4)
+        let first = txt.first_name(owner)
+        let author = if who.is_empty() || first.contains("@") { "" } else { first }
+        let .Ok(ranges) = try std.json.decode<Vec<VaultSection>>(text_at(row, 3)) else { return db_down() }
+        cuts.push(CutShown { id: text_at(row, 0), revision: number_at(row, 1), name: text_at(row, 2),
+            ranges, author, mine: !who.is_empty() && who == owner })
+    }
+    http.Response.json(200, CutsShown { cuts, selected: selected.clone() })
+}
+
 fn vault_sections(req: http.Request, who: str, save: bool) -> http.Response needs { Db } fails { DbFailed, Refusal } {
     let id = req.param(0) ?? ""
     if !is_uuid(id) { fail no_such("video") }
-    let found = Db.query("vault-sections", """
-        SELECT coalesce(i.seconds, 0), coalesce(s.revision, 0), coalesce(s.ranges, '[]'::jsonb)::text
-        FROM vault.items i LEFT JOIN vault.sections s ON s.item_id = i.id AND s.owner = $$2
-        WHERE i.id = $$1 AND i.kind = 'video' AND i.deleted_at IS NULL
-        """, [t(id), t(who)])?
+    let found = Db.query("vault-cut-video", "SELECT coalesce(seconds, 0) FROM vault.items WHERE id = $$1 AND kind = 'video' AND deleted_at IS NULL", [t(id)])?
     if found.rows.is_empty() { fail no_such("video") }
-    let row = found.rows[0]
-    let revision = std.num.parse_u64(text_at(row, 1)) ?? 0
-    if !save {
-        let ranges = std.json.decode<Vec<VaultSection>>(text_at(row, 2)) ?? fail asks("Could not read sections.")
-        return http.Response.json(200, VaultSections { revision, ranges })
-    }
-    let list = sent<VaultSections>(req)?
-    if list.revision != revision { return http.Response.status(409) }
-    let seconds = std.num.parse_f64(text_at(row, 0)) ?? 0.0
-    if list.ranges.len() > 500 { fail asks("Keep up to 500 sections.") }
-    for r in list.ranges {
+    let seconds = std.num.parse_f64(text_at(found.rows[0], 0)) ?? 0.0
+    cut_answer(req, id, who, seconds, save)?
+}
+
+/// A new cut (including a copy) gets a fresh ID and the caller as its owner.
+/// Existing cuts change only if video, owner and revision all still match.
+fn cut_answer(req: http.Request, item: str, who: str, seconds: f64, save: bool) -> http.Response needs { Db } fails { DbFailed, Refusal } {
+    if !save { return video_cuts(item, who, "")? }
+    if who.is_empty() { fail no_such("video") }
+    let edit = sent<CutEdit>(req)?
+    let name = text_of(edit.name, "cut name", 80)?
+    if edit.ranges.len() > 500 { fail asks("Keep up to 500 sections.") }
+    for r in edit.ranges {
         if !std.f64.is_finite(r.from) || !std.f64.is_finite(r.to) || r.from < 0.0 || r.to <= r.from || (seconds > 0.0 && r.to > seconds + 0.5) {
             fail asks("Choose a section within the video.")
         }
     }
-    let written = Db.query("vault-save-sections", """
-        INSERT INTO vault.sections (item_id, owner, revision, ranges) VALUES ($$1, $$2, 1, $$3::jsonb)
-        ON CONFLICT (item_id, owner) DO UPDATE SET ranges = excluded.ranges, revision = sections.revision + 1
-        WHERE sections.revision = $$4::bigint RETURNING revision
-        """, [t(id), t(who), t(std.json.encode(list.ranges)), t("$revision")])?
-    if written.rows.is_empty() { return http.Response.status(409) }
-    http.Response.json(200, VaultSections { revision: revision + 1, ranges: list.ranges })
+    let written = if edit.id.is_empty() && !edit.remove && edit.revision == 0 {
+        Db.query("vault-cut-new", """
+            INSERT INTO vault.sections (item_id, owner, revision, name, ranges)
+            SELECT $$1, $$2, 1, $$3, $$4::jsonb WHERE
+              (SELECT count(*) FROM vault.sections WHERE item_id = $$1 AND owner = $$2) < 50
+            RETURNING id
+            """, [t(item), t(who), t(name), t(std.json.encode(edit.ranges))])?
+    } else if edit.remove {
+        Db.query("vault-cut-remove", """
+            DELETE FROM vault.sections WHERE item_id = $$1 AND owner = $$2 AND id = $$3 AND revision = $$4::bigint RETURNING id
+            """, [t(item), t(who), t(edit.id), t("${edit.revision}")])?
+    } else {
+        Db.query("vault-cut-edit", """
+            UPDATE vault.sections SET name = $$5, ranges = $$6::jsonb, revision = revision + 1
+            WHERE item_id = $$1 AND owner = $$2 AND id = $$3 AND revision = $$4::bigint RETURNING id
+            """, [t(item), t(who), t(edit.id), t("${edit.revision}"), t(name), t(std.json.encode(edit.ranges))])?
+    }
+    if written.rows.is_empty() {
+        if edit.id.is_empty() { fail asks("Keep up to 50 cuts per video.") }
+        return http.Response.status(409)
+    }
+    video_cuts(item, who, if edit.remove { "" } else { text_at(written.rows[0], 0) })?
 }

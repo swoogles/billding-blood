@@ -294,7 +294,8 @@ priv fn question(s: State, mut v: web.View<Msg>) {
 /// Sharing a video with someone by email: one invitation for the address typed, or, as a choice of its own, a public link.
 /// A refused address comes back as it was typed, with why.
 priv fn share_form(s: State, name: str, mut v: web.View<Msg>) {
-    form("share", "Share ${name}", "Shares the full video. Your saved sections stay private.", "Invite", mut v) { v =>
+    form("share", "Share ${name}", "Includes the full video and all current and future cuts. Invited viewers can make their own cuts. Public links are read-only.", "Invite", mut v) { v =>
+        if !s.preferred_name.is_empty() { v.p() { v => v.text("Starts with: ${s.preferred_name}") } }
         v.section(key: "access", class: "access-list") { v =>
             match s.access {
                 .Checking => v.p(role: "status") { v => v.text("Checking access…") },

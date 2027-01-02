@@ -77,7 +77,9 @@ const ops = {
     const f = JSON.parse(body)
     const base = f.path.split('?')[0]
     shown = { film: { ...f, nudge: 1, keepOnStop: true,
-      sections: player => sections(`/api/vault/items/${f.version}/sections`, player, status => told('media', '', status)) }, base }
+      sections: player => sections(`/api/vault/items/${f.version}/sections`, player, status => told('media', '', status), {
+        share: ({ id, name }) => told('share-cut', JSON.stringify({ item: f.version, id, name }))
+      }) }, base }
     return keep.open(shown.film, shown.base)
   },
   // The phone's share sheet where there is one, else copied, else shown to copy.

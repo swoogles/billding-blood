@@ -7,6 +7,8 @@ const VAULT_GRANTS: u32 = 1528
 const VAULT_GRANT_STOP: u32 = 1529
 const VAULT_WATCH: u32 = 1530
 const VAULT_RECEIVED: u32 = 1531
+const VAULT_RECEIVED_CUTS: u32 = 1536
+const VAULT_EDIT_CUT: u32 = 1537
 
 /// How often one address may open invitations in a minute, as for public links.
 priv const RECEIVED_PER_MINUTE: u64 = 120
@@ -17,10 +19,14 @@ pub fn vault_grant_routes(mut b: http.RouterBuilder) fails { http.RouteConflict 
     work(mut b, .Delete, "/api/vault/grants/{id}", VAULT_GRANT_STOP)?
     work(mut b, .Get, "/watch/{grant}", VAULT_WATCH)?
     work(mut b, .Get, "/api/vault/received/{grant}/media", VAULT_RECEIVED)?
+    work(mut b, .Get, "/api/vault/received/{grant}/cuts", VAULT_RECEIVED_CUTS)?
+    work(mut b, .Put, "/api/vault/received/{grant}/cuts", VAULT_EDIT_CUT)?
 }
 
 /// A route a named recipient uses, answered before the membership gate.
-pub fn is_vault_received(route: u32) -> bool { route == VAULT_WATCH || route == VAULT_RECEIVED }
+pub fn is_vault_received(route: u32) -> bool {
+    route == VAULT_WATCH || route == VAULT_RECEIVED || route == VAULT_RECEIVED_CUTS || route == VAULT_EDIT_CUT
+}
 
 /// A grant as the member who shares it sees it, with the invitation to pass on.
 @derive(std.Json)
@@ -57,8 +63,10 @@ pub fn vault_grant_answer(config: Config, req: http.Request, route: u32, who: st
 /// someone not let into Vault is emailed a sign-in link for it.
 pub fn invited_to_watch(back: str, email: str) -> bool needs { Db } fails { DbFailed } {
     if !back.starts_with("/watch/") { return false }
-    let id = back[7..back.len()].clone()
-    if !is_uuid(id) || "/watch/$id" != back { return false }
+    let parts = back[7..back.len()].clone().split("?cut=")
+    if parts.len() != 1 && !(parts.len() == 2 && is_uuid(parts[1])) { return false }
+    let id = parts[0]
+    if !is_uuid(id) { return false }
     received_video(id, email)?.is_some()
 }
 
@@ -69,15 +77,23 @@ pub fn vault_received(config: Config, req: http.Request, route: u32, grant: str)
     let from = req.header("Fly-Client-IP") ?? "local"
     if !Shelf.allow("vault-received $from", seconds_now(), RECEIVED_PER_MINUTE, 60) { return received_answer(http.Response.text(429, "")) }
     let .Some(who) = signed_in(config, req, "vault") else {
-        if route == VAULT_RECEIVED { return received_answer(http.Response.text(401, "")) }
+        if route != VAULT_WATCH { return received_answer(http.Response.text(401, "")) }
         // Back to this invitation's own page, put together here, never what the request says.
-        let back = if is_uuid(grant) { "/watch/$grant" } else { "/" }
+        let cut = asked(query_of(req), "cut")
+        let back = if !is_uuid(grant) { "/" } else if is_uuid(cut) { "/watch/$grant?cut=$cut" } else { "/watch/$grant" }
         return received_answer(see("/auth/signin?return=${txt.url_part(back)}"))
     }
     let found = try received_original(grant, canonical_email(who))
     let .Ok(got) = found else { return received_answer(http.Response.text(503, "")) }
     let .Some(g) = got else { return received_answer(http.Response.text(404, "")) }
     if route == VAULT_WATCH { return received_answer(watch_page(config, g.file.name.clone())) }
+    if route == VAULT_RECEIVED_CUTS || route == VAULT_EDIT_CUT {
+        let reply = cut_answer(req, g.file.item, canonical_email(who), g.file.duration ?? 0.0, route == VAULT_EDIT_CUT) catch {
+            Refusal { status, why } => http.Response.text(status, why),
+            DbFailed { .. } => http.Response.text(503, ""),
+        }
+        return received_answer(reply)
+    }
     let .Some(want) = media_use(asked(query_of(req), "use")) else { return received_answer(http.Response.text(400, "")) }
     // Any refusal here is the same empty body as the rest of this route's.
     let reply = media_reply(config, g.file, canonical_email(who), .Some(g.until.clone()), g.left, want) catch {

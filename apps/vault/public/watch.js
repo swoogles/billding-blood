@@ -1,11 +1,12 @@
 // The page a named recipient gets for one video (V12, /watch/{grant}): the shared player (web/film.js) on it, Watch, and Save to device
 // with its size. It's plain JS, as adapter.js is, because there's no island here. Watch plays a copy this browser keeps, if there's a
 // verified one, and else streams; Save offers keeping a copy here, a browser download, or a file the person has (keep.js, V13). The only
-// requests are for this video's own descriptor and its links (GET /api/vault/received/{grant}/media). A link that's refused for good,
-// after a revocation or at the grant's end, stops the video and says so. Nothing about anyone else is asked for or shown.
+// requests are for this video's descriptor, links and cuts. A link that's refused for good,
+// after a revocation or at the grant's end, stops the video and says so.
 import { films } from './film.js'
 import { keeping, size } from './keep.js'
 import { recorded } from './local-media.js'
+import { sections } from './sections.js'
 
 const grant = location.pathname.split('/')[2]
 const API = `/api/vault/received/${grant}/media`
@@ -49,7 +50,10 @@ function choices(state) {
 const keep = keeping({ player, changed: choices, ended: code => code === 401 ? location.reload() : ended() })
 
 // The video as the player is given it: streamed only if it's asked for, and played from a verified copy when there is one.
-const film = () => ({ key: `video-${video.item}`, version: video.item, title: video.name, about: video.about, stream: true })
+const film = () => ({ key: `video-${video.item}`, version: video.item, title: video.name, about: video.about, stream: true,
+  nudge: 1, keepOnStop: true,
+  sections: player => sections(`/api/vault/received/${grant}/cuts`, player, code => code === 401 ? location.reload() : ended(),
+    { preferred: new URLSearchParams(location.search).get('cut') }) })
 watch.onclick = () => video && keep.watch(film(), API, local)
 save.onclick = () => video && keep.open(film(), API, { choose: true })
 

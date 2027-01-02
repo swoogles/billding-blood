@@ -1,3 +1,4 @@
+@import url("/next/cuts.css");
 /* The recipient's page (watch.js): one video, its name, Watch and Save, over the shared player's look (page.css). Colors from /next/theme.css. */
 html, body { height: auto; overflow: auto }
 body { display: block; margin: 0; font: 16px system-ui, sans-serif; background: var(--paper); color: var(--ink) }

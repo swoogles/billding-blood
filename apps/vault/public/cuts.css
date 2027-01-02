@@ -1,0 +1,19 @@
+#cuts { width: min(100%, 680px) }
+:is(#cuts,#film) .sections { flex: none; font: 14px system-ui; font-variant-numeric: tabular-nums; background: var(--ink); color: var(--card); overflow-wrap: anywhere }
+:is(#cuts,#film) .sections > div:first-child, :is(#cuts,#film) .section-list > div { display: flex; align-items: center; justify-content: space-between; padding: 0 10px }
+:is(#cuts,#film) .sections button { padding: 0 8px; min-height: 44px; border: none; background: none; color: var(--card); font: 14px system-ui; cursor: pointer }
+:is(#cuts,#film) .sections button:disabled { opacity: .55 }
+:is(#cuts,#film) .sections .cut-play { color: var(--sun); font-weight: 700; flex: none }
+.sections .cut-toggle { text-align: left; min-width: 0; flex: 1 }
+.sections strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sections small { display: block; color: var(--tint); font-size: 13px }
+.sections [role=status]:empty { display: none }
+.sections [role=status], .section-list > small { display: block; padding: 6px 14px }
+.section-list { max-height: min(30dvh, 260px); overflow-y: auto }
+.section-list > div { border-top: 1px solid var(--soft) }
+.section-list .current { background: var(--purple) }
+.cut-tools { flex-wrap: wrap }
+.cut-tools select { min-height: 42px; padding: 4px; width: 100%; background: var(--purple); color: var(--card); font-size: 16px; border: 1px solid var(--soft); border-radius: 8px; margin-top: 6px }
+#film .loop-chip { flex-wrap: wrap; justify-content: center; box-sizing: border-box }
+#film .loop-chip span { flex-basis: 150px; text-align: center }
+#film .loop-chip button { padding: 0 8px; font-size: 14px }

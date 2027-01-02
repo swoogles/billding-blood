@@ -376,9 +376,11 @@ through links that last ten minutes; a photo opens from its original, a video st
 a video can be saved as a clip of its own (`server/vault_clips.blood`, on the shared clip cutter). "Take photo or video" uses
 the camera; photos and videos shared from another app arrive through the share target (`"share": "files"`).
 
-**Add section** saves the current loop's boundaries for that member and video. The drawer under the player edits
-them with the same handles. **Play all** seeks through the original in list order, then pauses. Only the time ranges
-and a revision are saved (`vault.sections`); an older tab must reload before replacing a newer list.
+**Add section** saves the current loop in a named cut. Each video starts with **My Cut** on the first save.
+**Play all** seeks through the same original in list order, including when playing a local copy. Everyone with
+video access sees its cuts. Only the creator edits, renames or deletes one. Members and named recipients can
+make independent copies. Public links are read-only. **Share this cut** starts an invitation or public link at
+that cut; it still includes the original and every other cut. A revision check protects against stale edits.
 
 The sharing badge on a video opens its active invitations and public links without loading the video. **Share**
 in the player shows the same list. Each can be stopped individually. The recipient sees the full video.

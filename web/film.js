@@ -660,6 +660,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
       if (isFinite(video.duration)) measured?.(film.key, video.duration)
       if (loop && loop[1] > video.duration) set(loop[0] + SHORTEST < video.duration ? [loop[0], video.duration] : null)
       drawRange()
+      if (!again && sections?.onOpen()) return
       // A renewed link starts where it was, at the speed it was, and paused if it was.
       if (again?.rate) video.playbackRate = again.rate
       jump(again?.at ?? film.clip?.from ?? (Number(saved.get(place)) || 0))

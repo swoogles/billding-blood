@@ -32,6 +32,17 @@ async function replay(q, t, tag, { open, prepare, pick }) {
   await open()
   await until(`${tag}: it plays from its copy`, async () => (await film(q))?.local && await playing(q), LONG * 2)
   zero(t, `${tag}: opened in a fresh page`)
+  const drawer = q.locator('#film .sections')
+  await drawer.locator('.cut-toggle').click()
+  await drawer.locator('select').selectOption({ index: 1 })
+  await drawer.locator('.cut-play').click()
+  await until(`${tag}: another cut plays from the same copy`, async () => {
+    const f = await film(q)
+    return f?.local && !f.paused && f.t >= 6 && f.t < 10
+  }, LONG)
+  zero(t, `${tag}: switching and playing cuts`)
+  await drawer.locator('.cut-toggle').click()
+  await drawer.getByText('Original', { exact: true }).click()
 
   for (const at of [1, 17.5, 3.25, 12]) {
     await seek(q, at)
@@ -103,6 +114,9 @@ run(async person => {
     INSERT INTO vault.clips (id, source_id, start_ms, end_ms, made_by, state)
     VALUES ('${ITEM}', '${BIG}', 0, 20000, '${MEMBER}', 'ready')`)
 
+  sql(`INSERT INTO vault.sections (item_id, owner, name, revision, ranges) VALUES
+    ('${ITEM}', '${MEMBER}', 'First', 1, '[{"from":6,"to":10}]'),
+    ('${ITEM}', '${MEMBER}', 'Second', 1, '[{"from":6,"to":10}]')`)
   // A member keeps the video in this browser, from its choices.
   const member = await person('vault', MEMBER, HOME)
   await fingerprint(member)

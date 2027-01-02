@@ -178,16 +178,24 @@ run(async person => {
   await drawer.getByText('Remove').last().click()
   await until('removing a section keeps the rest', async () => (await drawer.innerText()).includes('2 sections · 0:02.1'))
   const path = `/api/vault/items/${ITEM}/sections`
-  const stale = await member.evaluate(path => fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision: 0, ranges: [] }) }).then(r => r.status), path)
+  const original = await member.evaluate(path => fetch(path).then(r => r.json()).then(data => data.cuts[0]), path)
+  const put = (p, url, edit) => p.evaluate(({ url, edit }) => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(edit) }).then(r => r.status), { url, edit })
+  const stale = await put(member, path, { ...original, revision: 0, ranges: [] })
   check('an older tab cannot erase the list', stale === 409, stale)
+  await drawer.getByText('Share this cut').click()
+  await until('the link will start at this cut', async () => (await member.locator('dialog.sheet').innerText()).includes('Starts with: My Cut'))
+  await member.locator('dialog.sheet [data-cancel]').click()
+  member.once('dialog', d => d.accept('Highlights'))
+  await drawer.getByText('Rename').click()
+  await until('the owner can rename a cut', async () => (await drawer.innerText()).includes('Highlights'))
   await member.locator('#film header button', { hasText: '✕' }).click()
   await until('closed', async () => await member.locator('#film').count() === 0, LONG)
 
   // A recipient. Their invitation runs for five minutes, so a renewal comes when the page's clock is moved on by that much.
   sql(`INSERT INTO vault.video_grants (id, item_id, recipient, made_by, made_at, expires_at) VALUES
     ('${GRANT}', '${ITEM}', '${RECIPIENT}', '${MEMBER}', now(), now() + interval '300 seconds')`)
-  const watch = `/watch/${GRANT}`
+  const watch = `/watch/${GRANT}?cut=${original.id}`
   const bo = await person('vault', RECIPIENT, watch)
   await bo.context().addInitScript(clock)
   const asks = []
@@ -219,9 +227,33 @@ run(async person => {
   await bo.locator('#watch').click()
   await until('watching: the shared player, from their own link, playing', async () => (await state(bo)).src.startsWith('http') && !(await state(bo)).paused, LONG * 2)
   const s0 = await state(bo)
-  check('a recipient has no drawer or request for sections', await bo.locator('#film .sections').count() === 0 && !asks.includes(path))
+  const theirDrawer = bo.locator('#film .sections'), cutsPath = `/api/vault/received/${GRANT}/cuts`
+  await until('a preferred cut starts on the selected section', async () => (await theirDrawer.innerText()).includes('Highlights') &&
+    (await state(bo)).t >= 9.9 && (await state(bo)).t < 11.2, LONG)
+  check('only the grant is used for cuts', asks.includes(cutsPath) && !asks.includes(path))
+  await theirDrawer.locator('.cut-play').click()
+  await theirDrawer.locator('.cut-toggle').click()
+  check('someone else’s cut is read-only', await theirDrawer.getByText('Make a copy', { exact: true }).isVisible() &&
+    !await theirDrawer.getByText('Rename').count() && !await theirDrawer.getByText('Remove').count())
+  const theirsCut = await bo.evaluate(path => fetch(path).then(r => r.json()).then(data => data.cuts[0]), cutsPath)
+  check('even a direct request cannot change or delete another person’s cut', !theirsCut.mine &&
+    await put(bo, cutsPath, { ...theirsCut, name: 'Changed' }) === 409 && await put(bo, cutsPath, { ...theirsCut, remove: true }) === 409)
+  bo.once('dialog', d => d.accept('My version'))
+  await theirDrawer.getByText('Make a copy', { exact: true }).click()
+  await until('a copy belongs to the recipient', async () => (await theirDrawer.innerText()).includes('My version') &&
+    await theirDrawer.getByText('Rename').isVisible())
+  bo.once('dialog', d => d.accept())
+  await theirDrawer.getByText('Remove').last().click()
+  await until('the copy changes independently', async () => (await theirDrawer.innerText()).includes('1 section · 0:01.1'))
+  const versions = await member.evaluate(path => fetch(path).then(r => r.json()), path)
+  check('the owner sees both cuts with independent ranges', versions.cuts.length === 2 && versions.cuts[0].mine &&
+    versions.cuts[0].ranges.length === 2 && versions.cuts[1].ranges.length === 1 && !versions.cuts[1].mine)
+  bo.once('dialog', d => d.accept())
+  await theirDrawer.getByText('Delete cut').click()
+  await until('deleting a copy leaves the source', async () => (await theirDrawer.locator('.cut-toggle').innerText()).includes('Highlights'))
+  await theirDrawer.locator('.cut-toggle').click()
   check('their own sound, and no Share, Delete or clip', s0.muted === false && s0.volume === 1 && await bo.locator('#film .more').isHidden() &&
-    await bo.locator('#film button', { hasText: 'Share' }).count() === 0 && await bo.locator('#film button', { hasText: 'Delete' }).count() === 0)
+    await bo.locator('#film button', { hasText: 'Share this cut' }).count() === 0 && await bo.locator('#film button', { hasText: 'Delete' }).count() === 0)
 
   // A part of theirs at ½×; the link runs out and is renewed in place; then paused, and renewed again.
   await bo.evaluate(() => { const v = document.querySelector('#film video'); v.pause(); v.currentTime = 1.7 })
@@ -257,6 +289,8 @@ run(async person => {
     await bo.locator('#film').count() === 0 && await bo.locator('#watch').isDisabled(), LONG * 2)
   check('and Save is off too', await bo.locator('#save').isDisabled())
   check('the refused link is an empty 404', (await bo.request.get(`${ORIGIN}/api/vault/received/${GRANT}/media?use=stream`)).status() === 404)
+  check('revocation blocks both reading and creating cuts', (await bo.request.get(ORIGIN + cutsPath)).status() === 404 &&
+    await put(bo, cutsPath, { id: '', revision: 0, ranges: [], name: 'No access' }) === 404)
   await shot(bo, 'vault-next-watch-ended')
 
   check('nothing went wrong on the server', serverErrors().length === 0, serverErrors())

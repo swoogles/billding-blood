@@ -166,11 +166,24 @@ run(async person => {
   check('the public link is not made by opening the form', count('SELECT count(*) FROM vault.links') === 0)
   await until('Share shows who can already watch the full video', async () => {
     const t = await sheet(p)
-    return t.includes('cy@example.com') && !t.includes('bo@example.com') && t.includes('saved sections stay private')
+    return t.includes('cy@example.com') && !t.includes('bo@example.com') && t.includes('all current and future cuts')
   })
   await p.click('dialog.sheet button:has-text("Anyone with the link")')
   await until('then it is, and shown to copy', async () => await p.locator('dialog.sheet input[name=link]').count() === 1)
   check('one public link, made by that choice', count('SELECT count(*) FROM vault.links') === 1)
+  const shared = await p.locator('dialog.sheet input[name=link]').inputValue()
+  // A cut created later is available under the same link, with no account or editing controls.
+  const cut = sql(`INSERT INTO vault.sections (item_id, owner, name, revision, ranges)
+    VALUES ('${item}', 'ana@example.com', 'Later cut', 1, '[{"from":1,"to":4}]') RETURNING id`)
+  const visitor = await p.context().browser().newContext()
+  const page = await visitor.newPage()
+  await page.goto(`${shared}?cut=${cut}`)
+  await until('a public viewer can find the new cut', async () => (await page.locator('#cuts').innerText()).includes('Later cut'), LONG)
+  await page.locator('#cuts .cut-toggle').click()
+  check('a public viewer can only play', await page.locator('#cuts .section-list').getByText('▶ 1. 0:01 – 0:04').isVisible() &&
+    !(await page.locator('#cuts').innerText()).includes('Make a copy'))
+  const publicList = await (await visitor.request.get(`${shared}/cuts`)).json()
+  check('the public list omits owner identities', publicList.cuts.length === 1 && !publicList.cuts[0].mine && !publicList.cuts[0].author)
   await p.click('dialog.sheet [type=submit]')
   await inFilm(p, 'Close')
   await press(p, 'Shared links')
@@ -185,6 +198,8 @@ run(async person => {
   await access.getByText('Stop link').click()
   await until('stopping the public link leaves the named invitation', async () => (await badge.textContent()) === 'Shared · 1' &&
     (await access.innerText()).includes('cy@example.com') && !(await access.innerText()).includes('Anyone with the link'))
+  check('stopping a public link also stops access to cuts', (await visitor.request.get(`${shared}/cuts`)).status() === 404)
+  await visitor.close()
   await access.getByRole('button', { name: 'Revoke', exact: true }).click()
   await until('revoking the last invitation removes the badge', async () => (await access.innerText()).includes('Vault members only') &&
     !(await badge.count()) && count('SELECT count(*) FROM vault.video_grants WHERE revoked_at IS NULL') === 0)
