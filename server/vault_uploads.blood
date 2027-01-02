@@ -20,7 +20,9 @@ fn vault_upload_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
 // The device can compute this without holding a whole video: SHA-256 of the concatenated
 // binary SHA-256 digests of its slices (vault.limits.PART_BYTES each, but the last), in order, as 64 lower-case hex digits.
 @derive(std.Json)
-priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str }
+priv struct VaultBegin { name: str, kind: str, size: u64, fingerprint: str, checked_ms: u64 = 0 }
+@derive(std.Json)
+priv struct VaultCheck { checked_ms: u64 = 0 }
 @derive(std.Json)
 priv struct VaultIdentity { fingerprint: str }
 @derive(std.Json)
@@ -115,10 +117,18 @@ fn vault_upload(config: Config, req: http.Request, route: u32, who: str) -> http
     if route == VAULT_PENDING { return http.Response.json(200, vault_pending(who)?) }
     let id = if route == VAULT_BEGIN {
         let file = sent<VaultBegin>(req)?
-        all_or_nothing("vault-begin", || { vault_begin(bucket, who, file)? })?
+        let bytes = file.size
+        let checked = file.checked_ms
+        let begun = all_or_nothing("vault-begin", || { vault_begin(bucket, who, file)? })?
+        stats_begun(begun, bytes, checked, req)
+        begun
     } else { req.param(0) ?? "" }
     if !is_uuid(id) { fail no_such("upload") }
-    all_or_nothing("vault-upload", || { vault_continue(bucket, req, route, who, id)? })?
+    let answer = all_or_nothing("vault-upload", || { vault_continue(bucket, req, route, who, id)? })?
+    // Timing is kept beside the upload and never decides its answer: a stats write that fails is logged, and the upload goes on.
+    if route == VAULT_RESUME { stats_resumed(id, ((try sent<VaultCheck>(req)).ok() ?? VaultCheck { checked_ms: 0 }).checked_ms, req) }
+    if route == VAULT_FINISH { stats_finished(id, timing_sent(req)) }
+    answer
 }
 
 priv fn vault_continue(bucket: Bucket, req: http.Request, route: u32, who: str, id: str) -> http.Response

@@ -5,6 +5,7 @@
 // Refused, not kept, when one is over the app's cap or the device has too little room to keep them: the page is opened at
 // `?shared=0&why=big` or `why=room` (`failed` when it couldn't be kept at all), which says why (apps/vault/client). Nothing is left
 // kept by a refusal. The cap is the app's `shareMost` in its app.json, put in for SHARE_MOST by tools/site.mjs and tools/blood_web.mjs.
+// While the share is read, `reading` in the same store holds { at, bytes }; the outcome is posted to /api/share-in for the server's log.
 var SHARE_MOST = 'SHARE_MOST'
 const ROOM = 512 * 2 ** 20 // what's kept back for everything else, once they're kept
 const shareIn = () => new URL('share-in', self.registration.scope).pathname
@@ -21,19 +22,24 @@ const roomFor = async bytes => {
     return !quota || quota - usage - bytes >= ROOM
   } catch { return true }
 }
-// Keeps `files` for the page to offer, or forgets what was kept (no files).
-const putShared = async files => {
+// Sets `value` under `key` in the shared store, or forgets `key` (no value).
+const writeShared = async (key, value) => {
   const db = await openShared()
   await new Promise((done, failed) => {
     const t = db.transaction('files', 'readwrite')
-    if (files) t.objectStore('files').put(files, 'in')
-    else t.objectStore('files').delete('in')
+    if (value) t.objectStore('files').put(value, key)
+    else t.objectStore('files').delete(key)
     t.oncomplete = done
     t.onerror = () => failed(t.error)
   })
   db.close()
 }
-const keepShared = async request => {
+// Keeps `files` for the page to offer, or forgets what was kept (no files).
+const putShared = files => writeShared('in', files)
+// Holds `reading` ({ at, bytes }) while the share is read, until its outcome is known. The page finds one left behind (web/photos.js, lostShare).
+const READING = 'reading'
+// Reads the share and keeps it, or refuses it: gives what became of it, `kept`, `big`, `room` or `failed`.
+const keepFiles = async request => {
   const files = (await request.formData()).getAll('media').filter(f => f instanceof File && f.size > 0)
   const bytes = files.reduce((n, f) => n + f.size, 0)
   let why = ''
@@ -41,10 +47,22 @@ const keepShared = async request => {
   else if (!await roomFor(bytes)) why = 'room'
   if (why) {
     await putShared(null) // what was offered before goes too, so nothing is left kept
-    return Response.redirect(new URL(`?shared=0&why=${why}`, self.registration.scope).href, 303)
+    return why
   }
   await putShared(files)
-  return Response.redirect(new URL('?shared=1', self.registration.scope).href, 303)
+  return 'kept'
+}
+// What became of a share, for the server's log (/api/share-in): the outcome, how big it was and how long it took. Nothing in it names a file.
+const tellOutcome = (outcome, bytes, started) => fetch('/api/share-in', {
+  method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ outcome, bytes, ms: Date.now() - started }),
+}).catch(() => {})
+const keepShared = async request => {
+  const started = Date.now(), bytes = Number(request.headers.get('content-length')) || 0
+  const outcome = await writeShared(READING, { at: started, bytes }).then(() => keepFiles(request)).catch(() => 'failed')
+  await writeShared(READING, null).catch(() => {})
+  tellOutcome(outcome, bytes, started)
+  return Response.redirect(new URL(outcome === 'kept' ? '?shared=1' : `?shared=0&why=${outcome}`, self.registration.scope).href, 303)
 }
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)

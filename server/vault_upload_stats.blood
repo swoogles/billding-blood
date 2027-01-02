@@ -1,0 +1,91 @@
+/// How long an original's upload took, for the log and `vault.upload_stats` (migrations/vault/V8). Kept by upload id only:
+/// never a name, an owner or an address. Nothing here fails an upload: a row that can't be written is logged and left out.
+namespace billding
+
+/// What the device measured in one session (web/files.js sendParts), sent with a finish: how long checking the file took,
+/// how long the part tickets and the PUTs took, and how many parts it sent. Milliseconds.
+@derive(std.Json)
+pub struct VaultTiming { checked_ms: u64 = 0, ticket_ms: u64 = 0, put_ms: u64 = 0, parts: u64 = 0 }
+
+/// What a finish may carry. Old devices send none, so the timing is optional.
+@derive(std.Json)
+pub struct VaultFinishing { timing: Option<VaultTiming> = .None }
+
+/// A check longer than this is worth a warning in the log.
+pub const SLOW_CHECK_MS: u64 = 120000
+
+/// The parts an original of `bytes` goes in, as the device sends them: vault.limits.PART_BYTES each, but the last.
+pub fn original_parts(bytes: u64) -> u64 { (bytes + vault.limits.PART_BYTES - 1) / vault.limits.PART_BYTES }
+
+/// The log's line when an original is saved: its size and parts, how long the whole upload took and how fast that was, and,
+/// when the device timed it, how long checking took and how much of sending waited for part tickets. Whole numbers, and tenths of MB/s.
+pub fn finished_line(bytes: u64, parts: u64, timed: bool, timing: VaultTiming, total_ms: u64) -> str {
+    let tenths = bytes / (std.num.max(total_ms, 1) * 100)
+    let sending = timing.ticket_ms + timing.put_ms
+    let waiting = if sending == 0 { 0 } else { timing.ticket_ms * 100 / sending }
+    let head = "${bytes / 1000000} MB in $parts parts, saved in ${total_ms / 1000} s at ${tenths / 10}.${tenths % 10} MB/s"
+    if !timed { return "$head, with no timing from the device" }
+    "$head, checked in ${timing.checked_ms / 1000} s, $waiting% of sending waiting for part tickets"
+}
+
+/// Who's using the browser, cut short: the User-Agent, which says the browser and the phone and nothing about the person.
+priv fn browser_of(req: http.Request) -> str { cut_to(req.header("User-Agent") ?? "", 200) }
+
+/// Starts the row, or counts one more session of it when the device begins again (a repeated start reuses the upload).
+pub fn stats_begun(upload: str, bytes: u64, checked_ms: u64, req: http.Request) needs { Db, std.sys.Stdio } {
+    try {
+        let _ = Db.query("vault-stats-begun", """
+            INSERT INTO vault.upload_stats AS s (upload, bytes, parts, checked_ms, browser)
+            VALUES ($$1, $$2::bigint, $$3::int, NULLIF($$4::bigint, 0), $$5)
+            ON CONFLICT (upload) DO UPDATE SET sessions = s.sessions + 1,
+              checked_ms = coalesce(EXCLUDED.checked_ms, s.checked_ms), browser = EXCLUDED.browser
+            """, [t(upload), t("${bytes}"), t("${original_parts(bytes)}"), t("${checked_ms}"), t(browser_of(req))])?
+    } catch { DbFailed {} => log("warn", "vault-upload-stats", "couldn't record a start", "") }
+    warn_if_slow(checked_ms)
+}
+
+/// Counts one more session when the device resumes an upload, and keeps the check it just made.
+pub fn stats_resumed(upload: str, checked_ms: u64, req: http.Request) needs { Db, std.sys.Stdio } {
+    try {
+        let _ = Db.query("vault-stats-resumed", """
+            UPDATE vault.upload_stats SET sessions = sessions + 1, checked_ms = coalesce(NULLIF($$2::bigint, 0), checked_ms), browser = $$3
+            WHERE upload = $$1
+            """, [t(upload), t("${checked_ms}"), t(browser_of(req))])?
+    } catch { DbFailed {} => log("warn", "vault-upload-stats", "couldn't record a resume", "") }
+    warn_if_slow(checked_ms)
+}
+
+priv fn warn_if_slow(checked_ms: u64) needs { std.sys.Stdio } {
+    if checked_ms > SLOW_CHECK_MS {
+        log("warn", "vault-upload-slow-check", "the device took ${checked_ms / 1000} s to check an original before sending it", "")
+    }
+}
+
+/// Fills in a finished upload's row and logs its line, once: a finish the device sends again changes nothing. Without timing
+/// (an older device) the timing columns stay empty.
+pub fn stats_finished(upload: str, timing: Option<VaultTiming>) needs { Db, std.sys.Stdio } {
+    let timed = timing.is_some()
+    let mine = timing ?? VaultTiming { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+    try {
+        let found = Db.query("vault-stats-finished", """
+            UPDATE vault.upload_stats AS s SET finished_at = now(),
+              checked_ms = CASE WHEN $$2::boolean THEN NULLIF($$3::bigint, 0) END,
+              ticket_ms = CASE WHEN $$2::boolean THEN $$4::bigint END,
+              put_ms = CASE WHEN $$2::boolean THEN $$5::bigint END
+            WHERE s.upload = $$1 AND s.finished_at IS NULL
+            RETURNING s.bytes, s.sessions, (extract(epoch FROM s.finished_at - s.began_at) * 1000)::bigint
+            """, [t(upload), t(if timed { "true" } else { "false" }), t("${mine.checked_ms}"), t("${mine.ticket_ms}"), t("${mine.put_ms}")])?
+        if !found.rows.is_empty() {
+            let row = found.rows[0]
+            let bytes = number_at(row, 0)
+            let line = finished_line(bytes, original_parts(bytes), timed, mine, number_at(row, 2))
+            log("info", "vault-upload", line, "${number_at(row, 1)} sessions, ${mine.parts} parts sent in the last")
+        }
+    } catch { DbFailed {} => log("warn", "vault-upload-stats", "couldn't record a finish", "") }
+}
+
+/// The timing a finish carries, if the device sent one.
+pub fn timing_sent(req: http.Request) -> Option<VaultTiming> {
+    let finishing = (try sent<VaultFinishing>(req)).ok() ?? VaultFinishing { timing: .None }
+    finishing.timing
+}

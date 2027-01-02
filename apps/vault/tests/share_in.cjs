@@ -4,10 +4,11 @@
 // Chromium can reach the share worker, so its cap and free space are stood in (SHARE_MOST, navigator.storage.estimate) for those cases.
 // WebKit can't: its worker can't be reached from a test, and it can't keep a file from a page in IndexedDB (preview.cjs says so), so
 // there only the page's reasons are checked, and the worker's own cases are not run.
+// Each share's outcome reaches the server's log (/api/share-in), and a share the worker was still reading when it stopped is reported once as share-in-died.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/share_in.cjs     (BROWSER=webkit)
 const fs = require('fs'), path = require('path')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
-const { run, sql, check, until, nap } = require('../../../e2e/harness.cjs')
+const { run, sql, check, until, nap, serverLog } = require('../../../e2e/harness.cjs')
 const { fingerprint } = require('./lib/passkey.cjs')
 
 // A one-pixel PNG, for the files the share sheet is given.
@@ -26,6 +27,18 @@ const kept = p => p.evaluate(() => new Promise(done => {
   open.onsuccess = () => {
     const db = open.result, get = db.transaction('files').objectStore('files').get('in')
     get.onsuccess = () => { db.close(); done(get.result?.map(f => f.name).join() ?? '') }
+    get.onerror = () => { db.close(); done('error') }
+  }
+}))
+
+// What the share sheet's outcome for Vault was, as the server logged it (server/trouble.blood, note_share_in).
+const logged = outcome => serverLog().includes(`"stage":"share-in","message":"vault, ${outcome}"`)
+const reading = p => p.evaluate(() => new Promise(done => {
+  const open = indexedDB.open('shared-in', 1)
+  open.onupgradeneeded = () => open.result.createObjectStore('files')
+  open.onsuccess = () => {
+    const db = open.result, get = db.transaction('files').objectStore('files').get('reading')
+    get.onsuccess = () => { db.close(); done(get.result ?? null) }
     get.onerror = () => { db.close(); done('error') }
   }
 }))
@@ -95,6 +108,7 @@ run(async person => {
     await w.evaluate(() => { self.SHARE_MOST = 10 })
     const big = await share(p, ['big.png'])
     check('over the cap is refused, and nothing is kept', big.includes('shared=0&why=big') && (await kept(p)) === '', { big, kept: await kept(p) })
+    await until('its outcome is logged as big', () => logged('big'))
     await w.evaluate(() => { self.SHARE_MOST = 20000000000 })
     await p.goto(big)
     await until('it says why', has(p, 'Not added: one is over 20 GB'))
@@ -107,10 +121,13 @@ run(async person => {
     await w2.evaluate(() => { delete navigator.storage.estimate })
     await p.goto(room)
     await until('it says why', has(p, "doesn't have room"))
+    await until('its outcome is logged as room', () => logged('room'))
 
     // A normal share is offered by name, and added.
     const normal = await share(p, ['shared-1.png', 'shared-2.png'])
     check('a normal share is kept and offered', normal.includes('shared=1') && (await kept(p)) === 'shared-1.png,shared-2.png', { normal, kept: await kept(p) })
+    await until('its outcome is logged as kept', () => logged('kept'))
+    check('and no reading marker is left behind', (await reading(p)) === null)
     await p.goto(`${p.site}${HOME}?shared=1`)
     await until('offering them by name', async () => (await offered(p)).includes('shared-1.png, shared-2.png'))
     await p.click('dialog.sheet [type=submit]')
@@ -140,4 +157,20 @@ run(async person => {
     await nap(500)
     check('and is not offered again', !(await p.locator('dialog.sheet').count()) && !(await tiles(p)).includes('failed.png'))
   }
+
+  // A share the worker was still reading when it stopped: its marker is left behind. The next load lets it go, and reports it once.
+  await p.evaluate(() => new Promise((done, failed) => {
+    const open = indexedDB.open('shared-in', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('files')
+    open.onsuccess = () => {
+      const db = open.result, t = db.transaction('files', 'readwrite')
+      t.objectStore('files').put({ at: Date.now() - 180_000, bytes: 123456 }, 'reading')
+      t.oncomplete = () => { db.close(); done() }
+      t.onerror = () => failed(t.error)
+    }
+  }))
+  await p.goto(`${p.site}${HOME}`)
+  await until('the lost share is reported once, as share-in-died', () => sql("SELECT times FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === '1', 30000)
+  check('with its size, and an admin is told', sql("SELECT detail || ' ' || CASE WHEN told_at IS NOT NULL THEN 'told' ELSE 'not told' END FROM auth.breakages WHERE app = 'vault' AND stage = 'share-in-died'") === '123456 bytes told')
+  check('and its marker is let go', (await reading(p)) === null)
 }, 180_000)

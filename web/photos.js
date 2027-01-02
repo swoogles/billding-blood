@@ -39,6 +39,15 @@ export async function sharedIn() {
   return { handle: hold(files), names: files.map(f => f.name) }
 }
 export const sharedDone = () => sharedStore('readwrite', s => s.delete('in')).catch(() => {})
+// A share the worker stopped reading partway (web/parts/share-in.js holds `reading` until its outcome is known). One held longer than
+// this is let go, and its size given back so the page can say so (as share-in-died). Nothing else is kept.
+const READ_LOST = 120_000
+export async function lostShare() {
+  const held = await sharedStore('readonly', s => s.get('reading')).catch(() => null)
+  if (!held || Date.now() - held.at < READ_LOST) return null
+  await sharedStore('readwrite', s => s.delete('reading')).catch(() => {})
+  return { bytes: held.bytes }
+}
 // The files named `name`, which are off this page's hands.
 export function taken(name) {
   const files = chosen.get(name) ?? []

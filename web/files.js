@@ -195,6 +195,11 @@ export async function sendParts(root, file, resume, show, state) {
   const slice = n => file.slice((n - 1) * PART_BYTES, n * PART_BYTES)
   let id = resume, paused = false, cancelled = false, wake, sending, finishing = false
   let percent = 0, failures = 0, retryOnReturn = false
+  // What this session took, sent with begin, resume and finish so the server can log where the time goes (server/vault_upload_stats.blood).
+  // Waits for the user (paused, offline) are left out; the check and the parts are measured as they happen.
+  const timing = { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+  const checked = () => Math.round(timing.checked_ms)
+  const timed = () => ({ checked_ms: checked(), ticket_ms: Math.round(timing.ticket_ms), put_ms: Math.round(timing.put_ms), parts: timing.parts })
   const wait = ms => new Promise(resolve => {
     const timer = ms && setTimeout(resolve, ms)
     wake = () => { clearTimeout(timer); resolve() }
@@ -239,7 +244,9 @@ export async function sendParts(root, file, resume, show, state) {
     for (let n = 1; n <= count; n++) {
       if (!await ready()) return await stop()
       show(`Checking file… ${n} of ${count}`, 0)
+      const began = performance.now()
       hashes.set(new Uint8Array(await crypto.subtle.digest('SHA-256', await slice(n).arrayBuffer())), (n - 1) * 32)
+      timing.checked_ms += performance.now() - began
     }
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', hashes))
     const identity = { fingerprint: Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') }
@@ -247,8 +254,8 @@ export async function sendParts(root, file, resume, show, state) {
       try {
         if (!finishing) {
           // Always ask storage after an interruption: the last PUT may have succeeded without a reply.
-          const saved = id ? await request(`/${id}/resume`, identity)
-            : await request('', { ...identity, name: file.name, kind: file.type, size: file.size })
+          const saved = id ? await request(`/${id}/resume`, { ...identity, checked_ms: checked() })
+            : await request('', { ...identity, name: file.name, kind: file.type, size: file.size, checked_ms: checked() })
           id = saved.id
           if (saved.complete) break
           if (saved.part_size !== PART_BYTES) throw { status: 400, body: 'Unsupported part size.' }
@@ -262,13 +269,18 @@ export async function sendParts(root, file, resume, show, state) {
           for (let n = 1; n <= count; n++) {
             if (received.has(n)) continue
             if (paused || cancelled || !navigator.onLine) break
+            const askedAt = performance.now()
             const ticket = await request(`/${id}/parts/${n}`, identity)
+            timing.ticket_ms += performance.now() - askedAt
             if (paused || cancelled || !navigator.onLine) break
             sending = new AbortController()
+            const sentAt = performance.now()
             const status = await put(ticket.url, slice(n), 'application/octet-stream', () => {}, sending.signal)
+            timing.put_ms += performance.now() - sentAt
             if (sending.signal.aborted) break
             if (status < 200 || status >= 300) throw new Error('Part interrupted')
             failures = 0
+            timing.parts++
             bytes += slice(n).size
             report()
           }
@@ -277,7 +289,7 @@ export async function sendParts(root, file, resume, show, state) {
           state('')
         }
         show('Finishing…', 100)
-        await request(`/${id}/finish`, identity, 'POST', FINISH_MS)
+        await request(`/${id}/finish`, { ...identity, timing: timed() }, 'POST', FINISH_MS)
         break
       } catch (error) {
         if (error.status >= 400 && error.status < 500) return error

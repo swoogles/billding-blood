@@ -1,0 +1,28 @@
+namespace billding
+
+test "an original goes in the device's parts, the last one possibly short" {
+    assert original_parts(1) == 1
+    assert original_parts(vault.limits.PART_BYTES) == 1
+    assert original_parts(vault.limits.PART_BYTES + 1) == 2
+    assert original_parts(20000000000) == 2385
+}
+
+test "the log line says size, parts, speed, checking and ticket waits in whole numbers" {
+    let timing = VaultTiming { checked_ms: 12345, ticket_ms: 2000, put_ms: 8000, parts: 2385 }
+    assert finished_line(20000000000, 2385, true, timing, 95000) == "20000 MB in 2385 parts, saved in 95 s at 210.5 MB/s, checked in 12 s, 20% of sending waiting for part tickets"
+    let untimed = VaultTiming { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+    assert finished_line(20000000000, 2385, false, untimed, 95000) == "20000 MB in 2385 parts, saved in 95 s at 210.5 MB/s, with no timing from the device"
+}
+
+test "a session that sent nothing has no ticket share, and no divide by zero" {
+    let none = VaultTiming { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+    assert finished_line(1000000, 1, true, none, 1000) == "1 MB in 1 parts, saved in 1 s at 1.0 MB/s, checked in 0 s, 0% of sending waiting for part tickets"
+}
+
+test "a finish with timing decodes it, and an older device's finish has none" {
+    let older = (try std.json.decode<VaultFinishing>("{\"fingerprint\":\"ab\"}")).ok() ?? VaultFinishing { timing: .None }
+    assert older.timing.is_none()
+    let timed = (try std.json.decode<VaultFinishing>("{\"fingerprint\":\"ab\",\"timing\":{\"checked_ms\":5,\"ticket_ms\":1,\"put_ms\":2,\"parts\":3}}")).ok() ?? VaultFinishing { timing: .None }
+    let got = timed.timing ?? VaultTiming { checked_ms: 0, ticket_ms: 0, put_ms: 0, parts: 0 }
+    assert got.checked_ms == 5 && got.ticket_ms == 1 && got.put_ms == 2 && got.parts == 3
+}

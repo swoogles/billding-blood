@@ -11,8 +11,22 @@ priv fn broken_words(stage: str) -> Option<str> {
         "page-broken" => .Some("A page stopped working"),
         "page-unopened" => .Some("A page didn't open"),
         "timer-sound" => .Some("A timer made no sound"),
+        "share-in-died" => .Some("A share stopped partway"),
         _ => .None,
     }
+}
+
+/// What the share sheet did with what was shared (web/parts/share-in.js): `kept`, refused as `big` or `room`, or `failed`.
+@derive(std.Json)
+priv struct ShareOutcome { outcome: str, bytes: u64 = 0, ms: u64 = 0 }
+
+/// Logs what the share sheet did, for any app. A refusal or a failure is a warning. Nothing in it names a file.
+pub fn note_share_in(req: http.Request, app: str) -> http.Response needs { std.sys.Stdio } {
+    let shared = sent<ShareOutcome>(req) catch { Refusal { status, why } => return Refusal { status, why }.response() }
+    let outcome = cut_to(shared.outcome, 20)
+    let level = if outcome == "kept" { "info" } else { "warn" }
+    log(level, "share-in", "$app, $outcome", "${shared.bytes} bytes, ${shared.ms} ms")
+    http.Response.status(204)
 }
 
 /// Puts it in the log with which app, screen and browser, and not who. Anyone can send one, so it's kept short, and

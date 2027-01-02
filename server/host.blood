@@ -38,6 +38,7 @@ const DISPLAY_SAVE: u32 = 38
 const DISCUSS_LIVE: u32 = 40
 const EVENT_LIVE: u32 = 43
 const TROUBLE: u32 = 41
+const SHARE_IN: u32 = 44
 const NEWS: u32 = 42
 
 @derive(Eq, Show)
@@ -161,6 +162,7 @@ pub layer Apps(config: Config, assets: Assets): http.Exchange needs { Db, Live, 
         work(mut b, .Post, "/api/alerts", ALERTS)?
         work(mut b, .Get, "/api/alerts", NEWS)?
         work(mut b, .Post, "/api/trouble", TROUBLE)?
+        work(mut b, .Post, "/api/share-in", SHARE_IN)?
         work(mut b, .Get, "/auth/admin", TO_ADMIN)?
         app_routes(mut b)?
         mcp_routes(mut b)?
@@ -303,6 +305,7 @@ priv fn common(config: Config, assets: Assets, req: http.Request, route: u32, na
         .Some(http.Response.json(200, menu))
     }
     else if route == TROUBLE { .Some(note_trouble(config, req, name)) }
+    else if route == SHARE_IN { .Some(note_share_in(req, name)) }
     else if route == NEWS { .Some(news(config, req, name) catch { DbFailed {} => db_down() }) }
     else if route == ALERTS { .Some(set_alerts(config, req, name) catch { DbFailed {} => db_down() }) }
     // A notification opens the app that asked for it, at this.

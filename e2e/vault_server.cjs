@@ -250,6 +250,25 @@ run(async person => {
   check('which records it as multipart complete', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${lagging}'`) === 't')
   check('the links never show their signature in the log', !serverLog().includes('X-Amz-Signature'))
 
+  // Timing (migrations/vault/V8): a device that sends it gets a row with no name in it, one more session per begin or resume, and its
+  // finish logs one line, once. A check over two minutes is warned about when the upload begins. Finishes above, from older devices, leave the timing empty.
+  const lines = () => serverLog().split('\n').filter(l => l.includes('"stage":"vault-upload"')).length
+  const linesBefore = lines()
+  check('an older finish leaves its timing empty, but its row is counted', sql(`SELECT checked_ms IS NULL, sessions FROM vault.upload_stats WHERE upload = '${multi}'`) === 't|1')
+  const timed = (await api(member, 'POST', '/api/vault/uploads', { name: 'timed-secret-name.webm', kind: 'video/webm', size: 17, fingerprint: fingerprint(FILE), checked_ms: 130000 })).body.id
+  check('a check over two minutes is warned about as the upload begins, with no name', serverLog().includes('"stage":"vault-upload-slow-check"') && !serverLog().includes('timed-secret-name'))
+  const timedSlice = (await api(member, 'POST', `/api/vault/uploads/${timed}/parts/1`, { fingerprint: fingerprint(FILE) })).body
+  check('a timed upload sends its one part', (await fetch(timedSlice.url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: FILE })).status === 200)
+  check('a resume counts another session, and keeps its check', (await api(member, 'POST', `/api/vault/uploads/${timed}/resume`, { fingerprint: fingerprint(FILE), checked_ms: 99 })).status === 200 &&
+    sql(`SELECT sessions, checked_ms FROM vault.upload_stats WHERE upload = '${timed}'`) === '2|99')
+  const timing = { checked_ms: 4321, ticket_ms: 50, put_ms: 120, parts: 1 }
+  check('a finish with its timing completes', (await api(member, 'POST', `/api/vault/uploads/${timed}/finish`, { fingerprint: fingerprint(FILE), timing })).status === 204)
+  check('which fills its row, and holds no name', sql(`SELECT checked_ms, ticket_ms, put_ms, parts, bytes, sessions, finished_at IS NOT NULL FROM vault.upload_stats WHERE upload = '${timed}'`) === '4321|50|120|1|17|2|t' &&
+    !sql(`SELECT row_to_json(s)::text FROM vault.upload_stats s WHERE upload = '${timed}'`).includes('timed-secret-name'))
+  check('and logs one line for it, with no name', lines() === linesBefore + 1 && !serverLog().includes('timed-secret-name'), lines() - linesBefore)
+  check('a finish sent again changes nothing and logs nothing', (await api(member, 'POST', `/api/vault/uploads/${timed}/finish`, { fingerprint: fingerprint(FILE), timing })).status === 204 &&
+    lines() === linesBefore + 1)
+
   // Sizes. An original is one byte to 20 GB, kept full size (vault.limits, V5 of the vault migrations). A pending upload begun
   // under the old 4 GB check resumes and finishes after the migration. Nothing here moves bytes: the stand-in bucket holds none.
   // Each begins its own upload: a fingerprint is one upload per owner, so the sizes here are told apart by their name.

@@ -7,7 +7,8 @@ import { make, prove } from './passkey.js'
 import { thumbnail } from './thumbs.js'
 import { sendStraight, controlUpload } from './files.js'
 import { sendChosen } from './sending.js'
-import { hold, taken, sharedIn, sharedDone, showPhotos } from './photos.js'
+import { hold, taken, sharedIn, sharedDone, showPhotos, lostShare } from './photos.js'
+import { report } from './trouble.js'
 import { films } from './film.js'
 import { keeping } from './keep.js'
 import { sections } from './sections.js'
@@ -15,6 +16,8 @@ import { sections } from './sections.js'
 const island = document.getElementById('vault')
 // Signing out forgets what this browser keeps of the vault (keep.js), before the page goes (web/blood-web/start.js).
 start({ app: 'vault', name: 'Vault', worker: '/next/sw.js', cache: 'vault-next', forgetFiles: () => keep.forgetAll() })
+// A share the worker was still reading when it stopped is said so once, and an admin is told (server/trouble.blood).
+lostShare().then(lost => { if (lost) report('share-in-died', `${lost.bytes} bytes`) }).catch(() => {})
 const tell = teller(island)
 const told = (what, body = '', status = 0) => tell({ what, status, body })
 
