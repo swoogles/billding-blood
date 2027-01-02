@@ -60,7 +60,7 @@ Three costs in `sendParts` today:
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
 | U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
 | U3 | DONE | U2 | worker | upload-client,upload-server | haiku/plan-vault-upload-U3 | `PARALLEL = 4` lanes in `sendParts`; put_ms is now wall time with a PUT in flight |
-| U4 | CLAIMED | U3 | worker | upload-client,upload-server | haiku/plan-vault-upload-U4 | Haiku worker: batch links route and client prefetch |
+| U4 | DONE | U3 | worker | upload-client,upload-server | haiku/plan-vault-upload-U4 | `POST …/parts` signs 1–64 links; lanes share one batch; refresh under 60 s; 403 re-asks once |
 | U5 | BLOCKED | U4,U8 | worker | upload-client,upload-server | - | Lead: not worth its risk at ~0.25% of upload time; reopen if U8 shows phone checks >5% of an upload |
 | U6 | OPEN | U4,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
 | U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
@@ -241,3 +241,14 @@ vault_server; worker's ship check READY (838 Blood tests, 121 suites). U4 OPEN �
 2027-01-02 · U9 landed 23b3ef8 + 11309aa, tracker 2818a74, v424, health 200. U5 OPEN → BLOCKED by the lead (see its section:
 ~0.25–0.7% of upload time measured, against a migration and new identity rules); it reopens on U8's phone numbers. U6 now
 needs U4 and U9.
+
+2027-01-02 · U4 CLAIMED → DONE on landing · plan-vault-upload-U4 3f702b9, Haiku, Opus review, plus lead 1738c54.
+`POST /api/vault/uploads/{id}/parts` {fingerprint, parts} → {links:[{n,url,size}]}: 1–64 parts, a repeat refused, same checks
+and 600 s links as the single route (kept), route id 1540. Deviation: it doesn't skip received parts, since that needs a bucket
+list per batch; the page asks only for parts /resume and its own sends say are missing. `web/files.js` keeps n → {url, until},
+one batch in flight shared by the lanes, re-asks a link with under 60 s left, and re-asks once on a 403. S 187 checks (limits
+0/65/64, repeats, foreign and finished refused, X-Amz-Expires=600), M, parallel.cjs (6 parts → 1 batch, pause/resume, clock-forward
+refresh, 403) in both browsers. `vault/save` in Chromium had turned red on main since U9 (0/3 via all.cjs; 1/2 with U9's client
+reverted): a race in the test, not Vault. A closed panel's status keeps its last words, and the blocked-storage and blocked-write
+notes share "allow site data", so the wait passed at once on the old text and closeAll ran before the new panel drew. The wait
+now also needs the panel shown (1738c54): 4/4 good. U6 next (lead).
