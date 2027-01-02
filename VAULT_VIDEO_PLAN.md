@@ -64,8 +64,8 @@ or reliance on HTTP cache for local replay. Preserve Dance's existing storage an
 | V14 | DONE | V13 | worker | vault-tests,bucket-tests | plan-vault-video-V14 | replay/failures/accounts suites: zero bucket requests on replay (Chromium); V13 gaps closed; watch@webkit flake fixed. V15 next (lead). |
 | V15 | DONE | V14,V03 | lead | contracts | plan-vault-video-V15 | Reviewed; blockers split into V19–V23. Production range header exposure verified in V24. |
 | V16 | DONE | V15,V19,V20,V23 | worker | migrations,multipart,server-tests,vault-ui,vault-tests | plan-vault-video-V16 | Originals up to 20,000,000,000 bytes: migration V5, shared vault.limits, single PUT ≤8 MiB. S M V passed. V17 next (human). |
-| V17 | OPEN | V16,V24 | human | devices | - | Physical device evidence |
-| V18 | OPEN | V17 | lead | docs | - | Close out with measured limits |
+| V17 | DONE | V16,V24 | human | devices | owner | Owner reported phone testing good (2027-01-01); per-case measurements not recorded. Open items in V18. |
+| V18 | DONE | V17 | lead | docs | plan-vault-video-V18 | README Vault and Videos sections and VAULT_PLAN updated from measured results; open promises listed with reproducers in the log. |
 | V19 | DONE | V15 | worker | multipart,server-tests | plan-vault-video-V19 | List 20 s a page, complete 120 s, client finish 240 s; lost completion publishes once. Timings unmeasured: V23. |
 | V20 | DONE | V15 | worker | share-in,vault-ui | plan-vault-video-V20 | share-in refuses over shareMost or low room before staging; failed/cancelled sends drop it. Chromium-only worker paths. V16 raises shareMost with MOST. |
 | V21 | DONE | V15 | worker | bucket-cors | plan-vault-video-V21 | Managed rule exposes Content-Range and Accept-Ranges, updated in place; 9 mocked tests. Not applied: V22. |
@@ -629,3 +629,27 @@ the shared limit. V: new `apps/vault/tests/limits.cjs` (the island's `most` as J
 `sending.js`), `share_in.cjs` checks `shareMost` equals the limit. Not covered: a real 20 GB file
 picked and fingerprinted on a phone (2,385 slices hashed first): V17. Lead reran S (all good), M and
 vault/* (18 suites, first try) after rebasing onto the shared player look (683a869).
+
+2027-01-01 · V17 DONE · owner. The owner tested on their phones and reported "All of the phone testing so far
+is good" and "V17 is good". No per-device or per-case figures were recorded, so the cases below are open.
+
+2027-01-01 · V18 DONE · plan-vault-video-V18, Opus lead. README's Vault section now gives the 20 GB cap
+(`vault_limits`, V5), parts over 8 MiB, the measured 20 GB finish, where a copy lives (OPFS slices, not
+Downloads or Files, evictable), the 2× space needed, resume limits (whole slices, one tab, a week),
+the range and CORS requirement, recovery for each message, and named recipients (one video, a week,
+five-minute links, saved copies stay theirs). Its test list names the real suites (`e2e/vault.cjs`
+never existed). The Videos section gives `web/film.css` and the JS film options. VAULT_PLAN's cap row
+and pointer updated. Other agents changed the flow after V13 (copies only, no stream or download for
+videos; named cuts; per-video sharing), and the README already described it; claims checked against
+`apps/vault/public/keep.js`, `server/vault_grants.blood`, `server/vault_media.blood` and
+`web/local-media.js`. Every file the docs name exists.
+Left open, unmeasured on a device (owner to run when wanted; none blocks use):
+1. A near-20 GB original from a phone: pick it in Add and time the check before upload (2,385 slices
+   hashed first) and the upload. Reproduce: a 19 GB synthetic video, Add, note minutes to first part.
+2. A near-20 GB video shared into Vault from the phone's share sheet: `web/parts/share-in.js` reads
+   `request.formData()` whole before its cap check. Reproduce: share a 19 GB file from Files/Photos;
+   expect the offer page or `?shared=0&why=…`, not a crash.
+3. Saving a near-20 GB copy needs ~40 GB free during the join. Reproduce: Keep in this browser on a
+   19 GB video with under 38 GB free; expect "There isn't room… about N GB".
+4. Eviction of a saved copy under storage pressure on iPhone Safari: reopen after filling storage;
+   expect a fresh save offer, never a broken player.

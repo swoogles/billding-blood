@@ -1,7 +1,8 @@
 # Vault: plan and checklist
 
 **Long videos:** [VAULT_VIDEO_PLAN.md](VAULT_VIDEO_PLAN.md) owns recipient access, local replay,
-resumable downloads, loop controls, the move from 4 to 20 GB and long-video device checks.
+resumable downloads, loop controls, the move from 4 to 20 GB and long-video device checks. All done as of
+2027-01-01: see its V18 entry for the measured limits and what stays open.
 It has its own resume rules and can proceed independently of the first release's human checks.
 
 A private photo and video vault for the family, at `vault.billdingsoftware.com`. It is like Google Photos' locked
@@ -19,7 +20,7 @@ and writes a line in the log at the bottom.
 | Stay unlocked | Until 1 hour with no requests. Switching apps, sharing or opening the camera never locks it. |
 | On-screen privacy | Only blur the page while it's hidden (app switcher). Nothing else: no screenshot blocking, no relock on switch. |
 | Files | Straight between the phone and the shared bucket, under `vault/`, through short-lived signed links (`server/bucket.blood`). The server never carries the bytes. No extra encryption. |
-| Originals | Kept as uploaded, up to 4 GB each. Thumbnails are made on the phone. |
+| Originals | Kept as uploaded, up to 20 GB each (4 GB until VAULT_VIDEO_PLAN.md V16). Thumbnails are made on the phone. |
 | Sharing (first release) | A 7-day link anyone can open, revocable early, handed to the phone's share sheet (`Page.share`). Opening it shows just the media and a Download button. |
 | Getting media in | Android "Share → Vault", an Add button (picker), and the camera from inside the app. After adding, remind them to delete the phone's copy themselves. |
 | Organizing | A timeline by date. Albums come after the first release. |

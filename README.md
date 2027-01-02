@@ -361,6 +361,10 @@ half a second or a tenth, by dragging it on the bar, or with the arrow keys (Shi
 "Stop looping" keeps the part, "Clear" forgets it. A film's `actions` are buttons for the part chosen, answering
 Key("FilmAct:<action> <from> <to>") (`kit.film_act`). `about`, `before` and `after` add a line under the title and Previous/Next.
 `tools` are buttons for the film itself, answering Key("ViewerTool:<tool>"); `kit.Shown.tools` puts the same on a photo.
+The player brings its own look: `film.js` loads `web/film.css` from beside itself, so every app that uses it looks the same, and
+an app adds only its own extras (Dance's stage). In JS, a film's `local` (a File) plays only from that file, never the network,
+and `localError` hears when it can't; `keepOnStop` keeps the part when Stop is pressed; `nudge` sets how far an end moves (Vault
+uses one second); `denied` hears that a streamed link was refused for good. A renewed link keeps place, speed, loop and pause.
 
 ## Vault
 
@@ -392,13 +396,36 @@ Copies belong to one browser and account or public link. Signing out clears brow
 opens; it can't recall saved bytes or stop an already open player. Video requires writable browser storage (OPFS,
 IndexedDB and Web Locks). Use a regular window in a current browser, including Safari 26 or newer.
 
+Originals can be up to 20,000,000,000 bytes (`vault_limits`: `ORIGINAL_MOST`, shared by the server, the page and the share
+target; `migrations/vault/V5`). Anything over 8 MiB must go in 8 MiB parts, which resume; the server refuses a single PUT that
+big. A 20 GB video is 2,385 parts, and finishing one took under 5 s on Tigris. A saved copy lives in this origin's private
+browser storage (OPFS) as one file per 8 MiB slice, joined when complete, so saving needs about twice the video's size free;
+the panel says how much. It isn't in Downloads or Files, and the browser may evict it under storage pressure. Saving resumes
+from the last whole slice after Pause, a dropped connection, a reload or an expired link, asking only for what's missing, one
+tab at a time. Every slice must come back as exactly the bytes asked for (206 and a readable `Content-Range`, which the
+bucket's CORS rule exposes: `tools/BUCKET_CORS.md`), or the save stops and keeps nothing.
+
+If something goes wrong: **"There isn't room"** means remove other saved copies or free space, then reopen the video.
+**"Couldn't access browser storage"** means a Private or Incognito window, or site data blocked for Vault. **"This browser
+lacks the file storage"** means a browser older than Safari 26 or a current Chrome, Edge or Firefox. **"The video changed"**
+means open it again to save the new version. **"Already saving in another tab"** means finish or close that tab. A save
+that stopped keeps its slices for a week: **Continue saving** picks up there.
+
+A named recipient (`server/vault_grants.blood`) opens `/watch/<invitation>` signed in as the address it was made for; anyone
+else, an admin included, gets the same empty 404. Each invitation is good for one video for a week. Links to the original last
+at most five minutes and are asked for again on each open, so stopping an invitation stops new ones at once; one already
+handed out runs out within five minutes. A copy someone saved stays theirs, and Share says so before the link goes out.
+
 Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
 SHA-256, that anyone can open without signing in. Photos have a Download link. Videos use the same save and play
 flow with read-only cuts. `/s/<token>/file` redirects for photos and returns a media descriptor for videos.
 "Shared links" lists every link still working, and anyone in the vault can stop one.
 Delete puts an item in the trash (`server/vault_trash.blood`): off the timeline, its links stopped for good, restorable for 30
 days. After that the next listing of the vault or its trash removes its files and row, at most once an hour (`Shelf.claim`),
-with no loop of its own. A clip cut from it is an item of its own and stays. `node e2e/vault.cjs` tests all of it.
+with no loop of its own. A clip cut from it is an item of its own and stays. `node e2e/vault_server.cjs` tests the server's
+routes and `e2e/multipart.cjs` the 20 GB uploads. The page's suites are in `apps/vault/tests/` (`save`, `replay`, `failures`,
+`accounts`, `watch`, `recipients`, `limits`, `share_in`). `e2e/local_media.cjs` and `e2e/media_transfer.cjs` test the copy
+store (`web/local-media.js`) and its resumable save (`web/media-transfer.js`) against the stand-in bucket.
 
 ## The display
 
