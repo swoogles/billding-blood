@@ -281,7 +281,7 @@ export function films({ share, closed, moved, measured, recounted, stepped, acte
     // Optional saved ranges use this player's selection, handles, preview and playback clock.
     const sections = film.sections?.({ video, signal: listening.signal, button, make, play, jump, set, selection: () => loop })
     if (sections) {
-      doing.unshift(sections.action)
+      if (sections.action) doing.unshift(sections.action)
       info.after(sections.drawer)
     }
     function draw() {

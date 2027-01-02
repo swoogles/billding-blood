@@ -205,5 +205,5 @@ export function sections(path, { video, signal, button, make, play, jump, set, s
     })
     return true
   }
-  return { drawer, action, stop, clearEdit, active, advance, onOpen }
+  return { drawer, action: readOnly ? null : action, stop, clearEdit, active, advance, onOpen }
 }

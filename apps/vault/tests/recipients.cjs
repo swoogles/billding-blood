@@ -62,8 +62,7 @@ async function fingerprint(p) {
 const tiles = p => p.evaluate(() => [...document.querySelectorAll('button.tile')].map(b => b.querySelector('img')?.alt ?? b.querySelector('.name')?.textContent ?? ''))
 const shows = (p, ...names) => async () => { const all = await tiles(p); return names.every(n => all.includes(n)) }
 const open = (p, name) => p.locator(`button.tile:has(img[alt="${name}"]), button.tile:has(.name:text-is("${name}"))`).click()
-// A video's choices (keep.js) come up first: Watch now plays it streamed, as asked for.
-const watchNow = p => p.locator('dialog#keep').getByRole('button', { name: 'Watch now', exact: true }).click()
+const { playCopy } = require('./lib/keeping.cjs')
 const sheet = p => p.locator('dialog.sheet').allInnerTexts().then(t => t.join('\n'))
 const inFilm = (p, name) => p.locator('#film').getByRole('button', { name, exact: true }).click()
 const film = (p, f) => p.evaluate(f => Function('v', `return ${f}`)(document.querySelector('#film video')), f)
@@ -72,7 +71,7 @@ const count = q => Number(sql(q))
 // Opens the video's Share form, from its player's More.
 async function shareForm(p) {
   await open(p, 'bars.webm')
-  await watchNow(p)
+  await playCopy(p)
   await until('the player is ready', () => film(p, 'v?.readyState > 0'), LONG)
   await inFilm(p, 'More')
   await inFilm(p, 'Share')
@@ -97,6 +96,7 @@ run(async person => {
   check('even a small video finishes as a sealed upload', sql(`SELECT multipart_complete FROM vault.items WHERE id = '${item}'`) === 't')
 
   // A refused address says why, keeps what was typed, and a second try goes through. Nothing is made for the first.
+  await require('./lib/keeping.cjs').playerStorage(p)
   await shareForm(p)
   check('no public link is offered by default', await p.locator('dialog.sheet input[name=link]').count() === 0 && count('SELECT count(*) FROM vault.links') === 0)
   await p.fill('dialog.sheet input[name=email]', 'not-an-address')
@@ -178,10 +178,13 @@ run(async person => {
   const visitor = await p.context().browser().newContext()
   const page = await visitor.newPage()
   await page.goto(`${shared}?cut=${cut}`)
-  await until('a public viewer can find the new cut', async () => (await page.locator('#cuts').innerText()).includes('Later cut'), LONG)
-  await page.locator('#cuts .cut-toggle').click()
-  check('a public viewer can only play', await page.locator('#cuts .section-list').getByText('▶ 1. 0:01 – 0:04').isVisible() &&
-    !(await page.locator('#cuts').innerText()).includes('Make a copy'))
+  await require('./lib/keeping.cjs').playerStorage(page)
+  await page.locator('#watch').click()
+  await playCopy(page)
+  await until('a public viewer can find the new cut', async () => (await page.locator('.sections').innerText()).includes('Later cut'), LONG)
+  await page.locator('.cut-toggle').click()
+  check('a public viewer can only play', await page.locator('.section-list').getByText('▶ 1. 0:01 – 0:04').isVisible() &&
+    !(await page.locator('.sections').innerText()).includes('Make a copy'))
   const publicList = await (await visitor.request.get(`${shared}/cuts`)).json()
   check('the public list omits owner identities', publicList.cuts.length === 1 && !publicList.cuts[0].mine && !publicList.cuts[0].author)
   await p.click('dialog.sheet [type=submit]')

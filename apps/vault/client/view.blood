@@ -313,7 +313,7 @@ priv fn share_form(s: State, name: str, mut v: web.View<Msg>) {
                         for l in a.links {
                             access_row(l.id, "Anyone with the link · Shared by ${l.made_by}", l.until, true, mut v)
                         }
-                        v.p(class: "note") { v => v.text("Revoking blocks new access. A stream may continue briefly and downloaded files stay with the recipient.") }
+                        v.p(class: "note") { v => v.text("Revoking blocks new access. It can’t recall copies already saved or stop playback already underway.") }
                     }
                 },
             }

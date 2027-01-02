@@ -185,12 +185,12 @@ run(async person => {
   check('kept only as its hash', sql(`SELECT count(*) FROM vault.links WHERE token_hash = '${hash(token)}' AND made_by = 'fam@example.com'`) === '1' &&
     sql(`SELECT count(*) FROM vault.links WHERE token_hash LIKE '%${token}%'`) === '0')
   const page = await anyone(`/s/${token}`)
-  check('someone not signed in opens it', page.status === 200 && page.body.includes(`src="/s/${token}/file"`) && page.body.includes(`href="/s/${token}/file?download=1"`), page.status)
+  check('public video opens without preloading', page.status === 200 && page.body.includes('/next/watch.js') && !page.body.includes('<video'), page.status)
   check('and sees nothing else of the vault', !page.body.includes('fam@') && !page.body.includes('Fam') && !page.body.includes(ITEM) && !page.body.includes('bars'), page.body)
-  const plain = await anyone(`/s/${token}/file`), saved = await anyone(`/s/${token}/file?download=1`)
-  check('its file is a bucket link for five minutes', plain.status === 302 && plain.location.includes(`/vault/originals/${ITEM}?`) && plain.location.includes('X-Amz-Expires=300') && !plain.location.includes('disposition'), plain.location)
-  check('which the bucket answers', Buffer.from(await (await fetch(plain.location)).arrayBuffer()).equals(Buffer.from('the film')))
-  check('saved as its name when downloaded', saved.status === 302 && /response-content-disposition=attachment%3B%20filename%3D%22bars.*1.*\.webm%22/.test(saved.location), saved.location)
+  const plain = await anyone(`/s/${token}/file`), saved = await anyone(`/s/${token}/file?use=download`)
+  check('public metadata has no link or account address', plain.status === 200 && !JSON.parse(plain.body).url && !plain.body.includes('@'))
+  const url = JSON.parse(saved.body).url
+  check('the public download lasts five minutes', url.includes('X-Amz-Expires=300') && (await fetch(url)).status === 200)
   check('nor can what is not there be shared', (await api(member, 'POST', '/api/vault/items/00000000-0000-4000-8000-000000000009/links')).status === 404)
 
   // Playing and saving: opening an item gives its metadata only. A link comes on an explicit ask, five minutes at most.
@@ -201,23 +201,22 @@ run(async person => {
     width: null, height: null, duration: null, until: null, url: null, seconds: null,
   }), shown.body)
   check('which is not sent where a browser would keep it', shown.headers['cache-control'] === 'private, no-store' && shown.headers['referrer-policy'] === 'no-referrer')
-  const streamed = await api(member, 'GET', itemMedia(ITEM, '?use=stream'))
-  check('a stream link, for five minutes', streamed.status === 200 && streamed.body.seconds === 300 && streamed.body.url.includes(`/vault/originals/${ITEM}?`), streamed.body)
-  const ranged = await fetch(streamed.body.url, { headers: { Range: 'bytes=2-4' } })
+  const whole = await api(member, 'GET', itemMedia(ITEM, '?use=download'))
+  check('a whole download, for five minutes', whole.status === 200 && whole.body.seconds === 300 && whole.body.url.includes(`/vault/originals/${ITEM}?`), whole.body)
+  const ranged = await fetch(whole.body.url, { headers: { Range: 'bytes=2-4' } })
   check('a range through it gets the bytes asked for, as 206', ranged.status === 206 && (await ranged.text()) === 'e f' && ranged.headers.get('content-range') === 'bytes 2-4/8', ranged.status)
   const saved1 = await raw(member, itemMedia(ITEM, '?use=save'))
   check('saving needs a version, which a direct upload has none of: 409', saved1.status === 409, saved1.text)
-  const download = await api(member, 'GET', itemMedia(ITEM, '?use=download'))
-  check('a download link saves as its name', download.status === 200 && download.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22bars--1-.webm%22') &&
-    (await fetch(download.body.url)).status === 200 && download.body.seconds === 300, download.body)
-  for (const query of ['?use=file', '?use=Stream']) check(`an unknown use, ${query}, is refused`, (await raw(member, itemMedia(ITEM, query))).status === 400)
+  check('a download link saves as its name', whole.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22bars--1-.webm%22') &&
+    (await fetch(whole.body.url)).status === 200, whole.body)
+  for (const query of ['?use=file', '?use=Stream', '?use=stream']) check(`an unknown use, ${query}, is refused`, (await raw(member, itemMedia(ITEM, query))).status === 400)
   check('nothing to show is a 404', (await api(member, 'GET', itemMedia('00000000-0000-4000-8000-000000000009'))).status === 404)
 
   // A link asked for again is a fresh one: one signed before a point the bucket refuses doesn't work, and one after it does.
   hold.signedAfter = Date.now()
   await nap(1100)
-  const fresh = await api(member, 'GET', itemMedia(ITEM, '?use=stream'))
-  check('a link signed before the bucket cut-off is refused', (await fetch(streamed.body.url, { headers: { Range: 'bytes=0-1' } })).status === 403)
+  const fresh = await api(member, 'GET', itemMedia(ITEM, '?use=download'))
+  check('a link signed before the bucket cut-off is refused', (await fetch(whole.body.url, { headers: { Range: 'bytes=0-1' } })).status === 403)
   check('and a fresh one after it works', (await fetch(fresh.body.url, { headers: { Range: 'bytes=0-1' } })).status === 206)
   hold.signedAfter = 0
 
@@ -378,30 +377,30 @@ run(async person => {
     account: account(SECOND_RECIPIENT), item: SECOND, version: null, bytes: 17, mime: 'video/mp4', name: 'second.mp4',
     width: 640, height: 480, duration: 4.5, until: live.until, url: null, seconds: null,
   }), metadata.body)
-  const streamed2 = await api(guest, 'GET', media(live.id, '?use=stream'))
-  check('a stream link for five minutes, as the grant has longer', streamed2.status === 200 && streamed2.body.seconds === 300 && streamed2.body.url.includes(`/vault/originals/${SECOND}?`), streamed2.body)
-  const rangeTo = await fetch(streamed2.body.url, { headers: { Range: 'bytes=0-3' } })
+  const whole2 = await api(guest, 'GET', media(live.id, '?use=download'))
+  check('a whole download for five minutes, as the grant has longer', whole2.status === 200 && whole2.body.seconds === 300 && whole2.body.url.includes(`/vault/originals/${SECOND}?`), whole2.body)
+  const rangeTo = await fetch(whole2.body.url, { headers: { Range: 'bytes=0-3' } })
   check('a range through it gets the bytes asked for, as 206', rangeTo.status === 206 && (await rangeTo.text()) === '0123' && rangeTo.headers.get('content-range') === 'bytes 0-3/17')
-  const downloaded = await api(guest, 'GET', media(live.id, '?use=download'))
-  check('a download link saves as the name, with the attachment signed in', downloaded.status === 200 &&
-    downloaded.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22second.mp4%22') && (await fetch(downloaded.body.url)).status === 200)
+  check('a download link saves as the name, with the attachment signed in',
+    whole2.body.url.includes('response-content-disposition=attachment%3B%20filename%3D%22second.mp4%22') && (await fetch(whole2.body.url)).status === 200)
+  check('the recipient cannot request a stream', (await raw(guest, media(live.id, '?use=stream'))).status === 400)
   const noSave = await raw(guest, media(live.id, '?use=save'))
   check('a save without a version is 409 with no body', noSave.status === 409 && noSave.text === '')
   check('an unknown use is 400 with no body', (await raw(guest, media(live.id, '?use=file'))).status === 400)
   sql(`UPDATE vault.video_grants SET expires_at = now() + interval '90.5 seconds' WHERE id = '${live.id}'`)
-  const capped = await api(guest, 'GET', media(live.id, '?use=stream'))
+  const capped = await api(guest, 'GET', media(live.id, '?use=download'))
   check('a link lasts no longer than the grant has left, in whole seconds', capped.status === 200 && capped.body.seconds >= 88 && capped.body.seconds <= 90, capped.body)
   sql(`UPDATE vault.video_grants SET expires_at = now() + interval '0.5 seconds' WHERE id = '${live.id}'`)
-  const under = await raw(guest, media(live.id, '?use=stream'))
+  const under = await raw(guest, media(live.id, '?use=download'))
   check('a grant under a second from its end gets no link', under.status === 404 && under.text === '')
   sql(`UPDATE vault.video_grants SET expires_at = now() - interval '1 second' WHERE id = '${live.id}'`)
-  const late = await raw(guest, media(live.id, '?use=stream'))
-  check('a link asked for after the grant ran out is refused', late.status === 404 && late.text === '' && (await raw(guest, media(live.id, '?use=download'))).status === 404)
+  const late = await raw(guest, media(live.id, '?use=download'))
+  check('a link asked for after the grant ran out is refused', late.status === 404 && late.text === '' && (await raw(guest, media(live.id, '?use=save'))).status === 404)
   const renewed = (await api(member, 'POST', `/api/vault/items/${SECOND}/grants`, { email: SECOND_RECIPIENT })).body
-  check('invited again, a new grant gets links again', renewed.id !== live.id && (await api(guest, 'GET', media(renewed.id, '?use=stream'))).status === 200)
+  check('invited again, a new grant gets links again', renewed.id !== live.id && (await api(guest, 'GET', media(renewed.id, '?use=download'))).status === 200)
   check('stopping it, the next link is refused at once', (await api(member, 'DELETE', `/api/vault/grants/${renewed.id}`)).status === 204 &&
-    (await raw(guest, media(renewed.id, '?use=stream'))).status === 404)
-  check('and a link for an invitation that never was gets none', (await raw(guest, media(crypto.randomUUID(), '?use=stream'))).status === 404)
+    (await raw(guest, media(renewed.id, '?use=download'))).status === 404)
+  check('and a link for an invitation that never was gets none', (await raw(guest, media(crypto.randomUUID(), '?use=download'))).status === 404)
   const onMulti = (await api(member, 'POST', `/api/vault/items/${multi}/grants`, { email: SECOND_RECIPIENT })).body
   const versionedFor = await api(guest, 'GET', media(onMulti.id))
   check('a recipient of a completed multipart upload sees its version, and can save', versionedFor.body.version === `v1:${multi}` &&

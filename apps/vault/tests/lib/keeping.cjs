@@ -10,6 +10,37 @@ const BARS = () => fs.readFileSync(BARS_FILE)
 // The bucket's origin, as the signed links have it. The keeper is listening only once a test's server is up.
 const bucket = () => `http://127.0.0.1:${keeper.address().port}`
 
+// Playwright's WebKit build lacks createWritable. Exercise the player with an in-memory
+// directory there; save.cjs checks the real unsupported browser before installing it.
+async function playerStorage(p) {
+  if (process.env.BROWSER !== 'webkit') return
+  function install() {
+    const entries = new Map()
+    class Handle {
+      constructor() { this.file = new Blob() }
+      async getFile() { return this.file }
+      async createWritable() {
+        const parts = []
+        return { write: async bytes => parts.push(bytes), close: async () => { this.file = new Blob(parts) }, abort: async () => {} }
+      }
+    }
+    const dir = {
+      getDirectoryHandle: async () => dir,
+      async getFileHandle(name, { create } = {}) {
+        if (!entries.has(name) && !create) throw new DOMException('Missing', 'NotFoundError')
+        if (!entries.has(name)) entries.set(name, new Handle())
+        return entries.get(name)
+      },
+      removeEntry: async name => entries.delete(name),
+      keys: () => entries.keys(),
+    }
+    Object.defineProperty(window, 'FileSystemFileHandle', { configurable: true, value: Handle })
+    Object.defineProperty(StorageManager.prototype, 'getDirectory', { configurable: true, value: async () => dir })
+  }
+  await p.context().addInitScript(install)
+  await p.evaluate(install)
+}
+
 const panel = p => p.locator('dialog#keep')
 const choice = (p, name) => panel(p).getByRole('button', { name, exact: true })
 const said = p => panel(p).locator('[role=status]').innerText().catch(() => '')
@@ -21,6 +52,17 @@ const film = p => p.evaluate(() => {
   return v ? { local: v.src.startsWith('blob:'), paused: v.paused, t: v.currentTime, ready: v.readyState } : null
 })
 const playing = async p => (await film(p))?.ready > 2 && !(await film(p)).paused && (await film(p)).t > .3
+async function playCopy(p) {
+  await until('the copy opens or asks before saving', async () => (await film(p))?.local || await choice(p, 'Keep in this browser').isVisible(), LONG)
+  if (await shown(p)) await choice(p, 'Keep in this browser').click()
+  await until('playback uses a browser copy', async () => (await film(p))?.local && await playing(p), LONG * 2)
+}
+async function removeCopy(p) {
+  await p.locator('#film button.more').click()
+  p.once('dialog', d => d.accept())
+  await p.locator('#film .more-sheet button', { hasText: 'Remove copy' }).click()
+  await until('removing the copy closes the player', async () => !(await film(p)), LONG)
+}
 // What this browser keeps: the copy files, and the records of them. Nothing is opened that isn't there already.
 const kept = p => p.evaluate(async () => {
   let files = 0, records = 0
@@ -82,4 +124,4 @@ async function fresh(p) {
   return q
 }
 
-module.exports = { KEY, BARS_FILE, BARS, bucket, panel, choice, said, shown, tile, film, playing, kept, nothingKept, closeAll, traffic, quiet, videoOf, noCache, fresh }
+module.exports = { KEY, BARS_FILE, BARS, bucket, panel, choice, said, shown, tile, film, playing, playCopy, removeCopy, playerStorage, kept, nothingKept, closeAll, traffic, quiet, videoOf, noCache, fresh }

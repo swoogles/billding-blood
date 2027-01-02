@@ -3,15 +3,14 @@ namespace billding
 priv fn named_use(u: Option<MediaUse>) -> str {
     match u {
         .Some(.Look) => "look",
-        .Some(.Stream) => "stream",
         .Some(.Save) => "save",
         .Some(.Download) => "download",
         .None => "refused",
     }
 }
 
-test "use is stream, save, download or nothing, and any other value is refused" {
-    assert named_use(media_use("")) == "look" && named_use(media_use("stream")) == "stream"
+test "media offers metadata and downloads, and refuses streaming" {
+    assert named_use(media_use("")) == "look" && named_use(media_use("stream")) == "refused"
     assert named_use(media_use("save")) == "save" && named_use(media_use("download")) == "download"
     assert named_use(media_use("Stream")) == "refused" && named_use(media_use("file")) == "refused"
 }

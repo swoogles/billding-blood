@@ -33,22 +33,15 @@ async function afterUpload(file, item) {
 
 // Where a video was is kept only while the page is open: nothing of the vault stays on the device, but a copy kept on purpose (keep.js).
 const where = new Map()
-// The video open, as its player is given it, and where its descriptor is (for Save to device from its own menu).
-let shown = null
 const film = films({
   saved: { get: k => where.get(k) ?? null, set: (k, v) => where.set(k, v) },
   share: () => {}, moved: () => {},
   closed: () => told('closed', 'film'),
   stepped: by => told('step', String(by)),
   acted: (action, [from, to]) => told('act', `${action} ${from} ${to}`),
-  tool: key => key === 'save' && shown ? keep.open(shown.film, shown.base, { choose: true }) : told('tool', key),
-  // A stream refused for good (signed out, or gone): the island is told, and it says so.
-  denied: status => told('media', '', status),
-  localError: () => keep.failed(),
+  tool: key => key === 'remove-copy' ? keep.removeCopy() : told('tool', key),
 })
-// Keeping a video on this device: a copy plays from its own file; anything else streams only when it's asked for (keep.js).
-// Closing it doesn't tell the island (the player may still be open); only a refusal does.
-const keep = keeping({ player: film, ended: status => told('media', '', status) })
+const keep = keeping({ player: film, ended: status => told('media', '', status), dismissed: () => told('closed', 'film') })
 document.getElementById('photos').addEventListener('close', () => told('closed', 'photo'))
 
 const ops = {
@@ -70,17 +63,14 @@ const ops = {
   },
   control: action => controlUpload(action),
   photo: body => showPhotos(body ? JSON.parse(body) : null, by => told('step', String(by)), key => told('tool', key)),
-  // A video's own sound, one second a nudge, and Stop keeps the part (V12). Its descriptor is asked for first, and a copy kept
-  // here plays from that; else the choice is shown, and nothing streams until it's asked for (V13). An empty body takes it away.
+  // The player opens only after the browser has the whole video.
   film: body => {
     if (!body) { keep.close(); return film.close() }
     const f = JSON.parse(body)
-    const base = f.path.split('?')[0]
-    shown = { film: { ...f, nudge: 1, keepOnStop: true,
+    return keep.open({ ...f, nudge: 1, keepOnStop: true,
       sections: player => sections(`/api/vault/items/${f.version}/sections`, player, status => told('media', '', status), {
         share: ({ id, name }) => told('share-cut', JSON.stringify({ item: f.version, id, name }))
-      }) }, base }
-    return keep.open(shown.film, shown.base)
+      }) }, f.path)
   },
   // The phone's share sheet where there is one, else copied, else shown to copy.
   async share(body) {

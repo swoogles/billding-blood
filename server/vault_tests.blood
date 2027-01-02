@@ -83,8 +83,7 @@ test "a share link's token is 43 characters of base64url, kept only as its hash"
     assert share_hash(token).len() == 64 && !share_hash(token).contains(token)
 }
 
-test "a shared page shows the item and a download, with its name made safe" {
-    let photo = shared_body("T", "photo", "<b>.jpg")
+test "a shared photo shows the item and a download, with its name made safe" {
+    let photo = shared_body("T", "<b>.jpg")
     assert photo.contains("<img src=\"/s/T/file\" alt=\"&lt;b&gt;.jpg\">") && photo.contains("href=\"/s/T/file?download=1\"")
-    assert shared_body("T", "video", "v.mp4").contains("<video controls")
 }

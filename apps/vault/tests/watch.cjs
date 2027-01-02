@@ -1,24 +1,17 @@
 // The shared player on Vault (V12), in Chromium and WebKit, with synthetic media only (e2e/colour-bars.webm, 20 s, with sound).
 // A member's video: a part that doesn't fall on round numbers loops, its ends move by a second (Shift) and a tenth, it plays with its
-// own sound, Stop keeps the part until Resume or Clear, and Save as new clip is there. A link that runs out while it plays, or paused,
-// is renewed where it was, at the speed it was, with the part kept. A named recipient's page has only their video: Watch, Save with
-// its size, the same renewal, and, once the invitation is revoked, the video stops and says that access has ended. Another signed-in
-// account, and the member, get the same empty 404 as for an invitation that never was.
-// A link is made to look run out by moving the page's clock on (window.__skew), and hold.signedAfter refuses the links already out.
+// own sound, Stop keeps the part until Resume or Clear. Local playback checks access on every open.
+const { playerStorage, closeAll, playCopy } = require('./lib/keeping.cjs')
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/watch.cjs     (BROWSER=webkit)
 const crypto = require('crypto'), fs = require('fs'), path = require('path')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
-const { run, sql, check, until, held, hold, shot, serverErrors, LONG } = require('../../../e2e/harness.cjs')
+const { run, sql, check, until, held, shot, serverErrors, LONG } = require('../../../e2e/harness.cjs')
 const { fingerprint, ORIGIN } = require('./lib/passkey.cjs')
 
 const BARS = fs.readFileSync(path.join(__dirname, '../../../e2e/colour-bars.webm'))
 const ITEM = '00000000-0000-4000-8000-0000000000b1', OTHER = '00000000-0000-4000-8000-0000000000b2'
 const MEMBER = 'ana@example.com', RECIPIENT = 'bo@example.com', STRANGER = 'cy@example.com'
 const GRANT = crypto.randomUUID()
-// The page's clock, moved on by `__skew` (ms): past a link's renewal point at once, without waiting for it.
-const clock = () => { const real = Date.now.bind(Date); window.__skew = 0; Date.now = () => real() + window.__skew }
-const skew = (p, ms) => p.evaluate(ms => { window.__skew += ms }, ms)
-
 // The player as the page has it now.
 const state = p => p.evaluate(() => {
   const v = document.querySelector('#film video'), chip = document.querySelector('#film .loop-chip')
@@ -43,8 +36,7 @@ const inLoop = (s, a, b) => s.min >= a - .1 && s.max <= b + .25
 // A member's video, from the timeline: its player open over the page and ready.
 async function openVideo(p) {
   await p.locator('button.tile', { hasText: 'bars.webm' }).first().click()
-  // Its choices come up first (keep.js): Watch now streams it, as asked for.
-  await p.locator('dialog#keep').getByRole('button', { name: 'Watch now', exact: true }).click()
+  await playCopy(p)
   await until('the player is ready', () => p.evaluate(() => document.querySelector('#film video')?.readyState > 0), LONG * 2)
 }
 
@@ -58,7 +50,7 @@ run(async person => {
 
   // The member: a fingerprint, then the player.
   const member = await person('vault', MEMBER, HOME)
-  await member.context().addInitScript(clock)
+  await playerStorage(member)
   const media = []
   member.on('request', r => { if (r.url().includes('/media')) media.push(r.url()) })
   await fingerprint(member)
@@ -68,7 +60,7 @@ run(async person => {
   await openVideo(member)
   const first = await state(member)
   check('its own sound is on, at full volume', first.muted === false && first.volume === 1, first)
-  check('it is streamed from its own descriptor', media.some(u => u.includes(`/api/vault/items/${ITEM}/media?use=stream`)), media)
+  check('a legacy upload plays locally after a whole download', first.src.startsWith('blob:') && media.some(u => u.endsWith('?use=download')), media)
   check('with Loop, More and, once a part is kept, Save as new clip', await member.locator('#film button.loop-button').count() === 1 && await member.locator('#film button.more').count() === 1)
 
   // A part that doesn't fall on round numbers: it starts at 2.3 s and ends at 5.7 s, and goes round.
@@ -88,31 +80,15 @@ run(async person => {
   await member.keyboard.press('ArrowLeft')
   await until('an arrow moves it a tenth', async () => (await state(member)).chip.includes('⟲ 0:02.3 – 0:06.6 · 4.3 s'), LONG)
 
-  // Speed is kept across a renewal: ½× here, then the link runs out while it plays.
   await member.locator('#film button.speed').click()
   await member.locator('#film button.speed').click()
   await until('½× is set', async () => (await state(member)).rate === 0.5)
   const asked = media.length
-  // The bucket reads a link's signing time to the second, so from the start of this one: the link out so far is refused, and the one made now isn't.
-  hold.signedAfter = Math.floor(Date.now() / 1000) * 1000
-  await skew(member, 400_000)
-  await until('the link runs out and is renewed while it plays', async () => media.length > asked, LONG * 2)
-  await until('it has played on from where it was', async () => !(await state(member)).paused && (await state(member)).t > 2.2, LONG)
-  hold.signedAfter = 0
-  const renewed = await state(member)
-  check('renewed: a new link from the descriptor, in the part, at ½×, playing', media.length > asked && media.at(-1).includes('use=stream') &&
-    renewed.rate === 0.5 && renewed.chip.includes('⟲ 0:02.3 – 0:06.6 · 4.3 s') && renewed.t >= 2.2 && renewed.t <= 6.7, { media: media.slice(asked), renewed })
   check('and it still goes round the part', inLoop(await samples(member, 1500), 2.3, 6.6))
 
-  // Paused when the link runs out: it's renewed where it stopped, and stays paused at that place.
+  check('no further media requests', media.length === asked)
   await member.locator('#film button.play').click()
   await until('paused', async () => (await state(member)).paused)
-  const paused = await state(member), again = media.length
-  await skew(member, 400_000)
-  await until('renewed while paused', async () => media.length > again, LONG * 2)
-  await until('and loaded again', async () => (await state(member)).t > 2.2, LONG)
-  const resumed = await state(member)
-  check('still paused, where it was, at ½×, in the same part', resumed.paused && Math.abs(resumed.t - paused.t) < .25 && resumed.rate === 0.5 && resumed.chip === paused.chip, { paused, resumed })
   await member.locator('#film button.play').click()
   await until('and plays on', async () => !(await state(member)).paused)
 
@@ -192,19 +168,17 @@ run(async person => {
   await member.locator('#film header button', { hasText: '✕' }).click()
   await until('closed', async () => await member.locator('#film').count() === 0, LONG)
 
-  // A recipient. Their invitation runs for five minutes, so a renewal comes when the page's clock is moved on by that much.
   sql(`INSERT INTO vault.video_grants (id, item_id, recipient, made_by, made_at, expires_at) VALUES
     ('${GRANT}', '${ITEM}', '${RECIPIENT}', '${MEMBER}', now(), now() + interval '300 seconds')`)
   const watch = `/watch/${GRANT}?cut=${original.id}`
   const bo = await person('vault', RECIPIENT, watch)
-  await bo.context().addInitScript(clock)
+  await playerStorage(bo)
   const asks = []
   bo.on('request', r => { if (r.url().startsWith(ORIGIN) && r.url().includes('/api/')) asks.push(new URL(r.url()).pathname) })
   await bo.reload()
-  await until('their page offers Watch and Save', async () => !(await bo.locator('#watch').isDisabled()) && (await bo.locator('#save').textContent()).includes('Save to device'), LONG * 2)
-  check('Save shows the size of the original', (await bo.locator('#save').textContent()) === 'Save to device (134 kB)', await bo.locator('#save').textContent())
+  await until('Watch with the size of the video', async () => !await bo.locator('#watch').isDisabled() && (await bo.locator('#status').innerText()).includes('134 kB'), LONG)
   const their = await bo.locator('main button').allInnerTexts()
-  check('no member controls, library, or other video on their page', their.every(t => ['Stream now', 'Save to device (134 kB)'].includes(t)) &&
+  check('no member controls, library, or other video on their page', their.join() === 'Watch' &&
     !(await bo.content()).includes('other.webm') && (await bo.locator('button.tile').count()) === 0, their)
   check('the page is served no-store, no referrer, with its own scripts only', await bo.request.get(ORIGIN + watch).then(r =>
     r.headers()['cache-control'] === 'private, no-store' && r.headers()['referrer-policy'] === 'no-referrer' && /script-src 'self'/.test(r.headers()['content-security-policy'])))
@@ -216,16 +190,9 @@ run(async person => {
   check('and so does the member who made the invitation', (await member.request.get(`${ORIGIN}${watch}`, { maxRedirects: 0 })).status() === 404)
   await cy.close()
 
-  // Save downloads the original, as its name, from a link of its own; it's the only thing the page does with the bytes.
-  const downloading = bo.waitForEvent('download', { timeout: LONG * 2 })
-  await bo.locator('#save').click()
-  await bo.locator('dialog#keep').getByRole('button', { name: 'Download', exact: true }).click()
-  await bo.locator('dialog#keep').getByRole('button', { name: 'Close', exact: true }).click()
-  const saved = await downloading
-  check('Save downloads the original under its name, and the page stays put', saved.suggestedFilename() === 'bars.webm' && bo.url().endsWith(watch), saved.suggestedFilename())
-
   await bo.locator('#watch').click()
-  await until('watching: the shared player, from their own link, playing', async () => (await state(bo)).src.startsWith('http') && !(await state(bo)).paused, LONG * 2)
+  await bo.locator('dialog#keep').getByText('Keep in this browser').click()
+  await until('watching the local copy', async () => (await state(bo)).src.startsWith('blob:') && !(await state(bo)).paused, LONG * 2)
   const s0 = await state(bo)
   const theirDrawer = bo.locator('#film .sections'), cutsPath = `/api/vault/received/${GRANT}/cuts`
   await until('a preferred cut starts on the selected section', async () => (await theirDrawer.innerText()).includes('Highlights') &&
@@ -255,7 +222,6 @@ run(async person => {
   check('their own sound, and no Share, Delete or clip', s0.muted === false && s0.volume === 1 && await bo.locator('#film .more').isHidden() &&
     await bo.locator('#film button', { hasText: 'Share this cut' }).count() === 0 && await bo.locator('#film button', { hasText: 'Delete' }).count() === 0)
 
-  // A part of theirs at ½×; the link runs out and is renewed in place; then paused, and renewed again.
   await bo.evaluate(() => { const v = document.querySelector('#film video'); v.pause(); v.currentTime = 1.7 })
   await bo.locator('#film button.loop-button').click()
   await bo.evaluate(() => { document.querySelector('#film video').currentTime = 4.3 })
@@ -263,32 +229,21 @@ run(async person => {
   await until('their part is set', async () => (await state(bo)).chip.includes('⟲ 0:01.7 – 0:04.3 · 2.6 s'), LONG)
   await bo.locator('#film button.speed').click()
   await bo.locator('#film button.speed').click()
-  // Renewed means asked for again: a link made in the same second as the last is the same URL, so the source may not change.
   const asking = asks.length
-  await skew(bo, 300_000)
-  await until('renewed as it plays, and playing again from there', async () => asks.length > asking && (await state(bo)).t > 1.6 && !(await state(bo)).paused, LONG * 2)
-  const theirs2 = await state(bo)
-  check('the part and ½× carry on, and it plays', theirs2.rate === 0.5 && theirs2.chip.includes('0:01.7 – 0:04.3') && !theirs2.paused, theirs2)
-  check('through their own link only', asks.slice(asking).length >= 1 && asks.slice(asking).every(p => p === `/api/vault/received/${GRANT}/media`), asks.slice(asking))
+  await until('their part plays at half speed', async () => (await state(bo)).rate === 0.5 && !(await state(bo)).paused, LONG)
   check('and it goes round their part', inLoop(await samples(bo, 1200), 1.7, 4.3))
   await bo.locator('#film button.play').click()
   await until('paused', async () => (await state(bo)).paused)
-  const pausedTheirs = await state(bo), pausedAsks = asks.length
-  await skew(bo, 300_000)
-  await until('renewed while paused, too', async () => asks.length > pausedAsks, LONG * 2)
-  await until('and loaded again', async () => (await state(bo)).t > 1.6, LONG)
-  const held2 = await state(bo)
-  check('still paused, in place, at ½×', held2.paused && Math.abs(held2.t - pausedTheirs.t) < .25 && held2.rate === 0.5, { pausedTheirs, held2 })
   await bo.locator('#film button.play').click()
   await until('and plays on', async () => !(await state(bo)).paused)
 
-  // Revoked: the next renewal is refused, so the video stops and the page says access has ended.
+  check('the copy needs no more media', asks.length === asking)
+  await closeAll(bo)
   sql(`UPDATE vault.video_grants SET revoked_at = now() WHERE id = '${GRANT}'`)
-  await skew(bo, 300_000)
+  await bo.locator('#watch').click()
   await until('access has ended: the video is gone, and nothing can be watched or saved', async () => (await bo.locator('#status').textContent()).includes('Access to this video has ended') &&
     await bo.locator('#film').count() === 0 && await bo.locator('#watch').isDisabled(), LONG * 2)
-  check('and Save is off too', await bo.locator('#save').isDisabled())
-  check('the refused link is an empty 404', (await bo.request.get(`${ORIGIN}/api/vault/received/${GRANT}/media?use=stream`)).status() === 404)
+  check('the refused link is an empty 404', (await bo.request.get(`${ORIGIN}/api/vault/received/${GRANT}/media?use=download`)).status() === 404)
   check('revocation blocks both reading and creating cuts', (await bo.request.get(ORIGIN + cutsPath)).status() === 404 &&
     await put(bo, cutsPath, { id: '', revision: 0, ranges: [], name: 'No access' }) === 404)
   await shot(bo, 'vault-next-watch-ended')

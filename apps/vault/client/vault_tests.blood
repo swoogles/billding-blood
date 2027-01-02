@@ -92,12 +92,12 @@ test "a video's descriptor refused while its copy is kept: locked, signed out, o
     assert !gone.locked && gone.viewer == .Closed && gone.said == "That video isn't there any more."
 }
 
-test "a video plays streamed with its tools and the part to save, a photo opens from its original, and they step either way" {
+test "a video opens with its descriptor and tools, a photo from its original, and they step either way" {
     let s = open_with([item("v", "bars.webm", "video", "2026-12-31T19:00:00Z"), item("p", "hill.jpg", "photo", "2026-12-31T18:00:00Z")])
     on(mut s, .Show(0), mut web.Cmds.new<Msg>())
     let film = std.json.decode<Film>(s.bridge.film.body)?
-    assert film.stream && film.link.is_empty() && film.path == "/api/vault/items/v/media?use=stream" && !film.before && film.after
-    assert film.actions[0].key == "clip" && film.tools.len() == 3 && film.tools[1].key == "save"
+    assert film.link.is_empty() && film.path == "/api/vault/items/v/media" && !film.before && film.after
+    assert film.actions[0].key == "clip" && film.tools.len() == 3 && film.tools[1].key == "remove-copy"
     on(mut s, told("step", 0, "1"), mut web.Cmds.new<Msg>())
     assert s.viewer == .Photo("p") && s.bridge.film == Order { n: 2, body: "" } && requests(s, 0) == ["GET /api/vault/items/p/file"]
     on(mut s, .Original(reply(200u16, "{\"url\":\"https://bucket.example.com/p\"}")), mut web.Cmds.new<Msg>())

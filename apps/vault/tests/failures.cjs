@@ -1,8 +1,6 @@
 // What stops a kept video from being one (VAULT_VIDEO_PLAN.md, 4; V14), for a member and for a named recipient: a copy this browser
 // can't read (a permission withdrawn), a copy whose files are evicted, a copy of another version (the video's version changed), and a
-// revocation (the video trashed, or the invitation revoked). None of them streams on its own: the choices come up with nothing
-// requested of the bucket or of Vault's media. Only Watch now streams, and only while it's authorized; once revoked, it's refused.
-// Chromium keeps copies (OPFS), so the four cases on a copy are Chromium's; WebKit has the choices, its download and the refusals.
+// revocation. Neither a failed check nor a refusal should trigger a media transfer.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/failures.cjs     (BROWSER=webkit)
 const crypto = require('crypto')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
@@ -22,9 +20,6 @@ const reset = t => { quiet(t); resetBucketStats(KEY(ITEM)) }
 const silent = (t, what) => check(`${what}: nothing reached the bucket for the video, and nothing streamed`,
   videoOf(t, ITEM).length === 0 && bucketStats(KEY(ITEM)).requests === 0 && !t.statuses.some(([, status]) => status < 300),
   { bucket: videoOf(t, ITEM), media: t.media, statuses: t.statuses })
-// Watch now streamed it: the positive control that the checks above would see a stream.
-const streamed = (t, what) => check(`${what}: it streams, as it is authorized`,
-  t.media.includes('use=stream') && videoOf(t, ITEM).length > 0, { media: t.media, bucket: videoOf(t, ITEM) })
 const refused = p => until("refused: the video isn't there any more, and nothing plays", async () => (await has(p, "That video isn't there any more.")()) && !(await film(p)), LONG * 2)
 
 run(async person => {
@@ -42,27 +37,21 @@ run(async person => {
   await until('the timeline has the video', has(member, 'bars.webm'), LONG * 2)
 
   if (WEBKIT) {
-    // Nothing kept here: the choices come up, and nothing is asked for until Download, which is the browser's own.
-    reset(t)
     await tile(member, 'bars.webm')
-    await until('its choices come up', () => choice(member, 'Watch now').isVisible(), LONG)
-    silent(t, 'opened, not kept')
-    const downloading = member.waitForEvent('download', { timeout: LONG * 2 })
-    await choice(member, 'Download').click()
-    check('Download is the browser\'s own, as the name, and is the only request for media', (await downloading).suggestedFilename() === 'bars.webm' &&
-      t.media.length === 1 && t.media[0] === 'use=download' && !t.media.includes('use=stream'), t.media)
-    await until('the download is said to be sent', async () => (await said(member)).includes('Sent to your browser to download'), LONG)
+    await until('file storage is required', async () => (await said(member)).includes('Safari 26'), LONG)
+    silent(t, 'unsupported browser')
     await closeAll(member)
+    await require('./lib/keeping.cjs').playerStorage(member)
   } else {
     // A copy, kept as a member keeps it.
     await tile(member, 'bars.webm')
     await until('its choices come up', () => choice(member, 'Keep in this browser').isVisible(), LONG)
     await choice(member, 'Keep in this browser').click()
-    await until('kept in this browser', async () => (await said(member)).includes('Kept in this browser'), LONG * 2)
+    await until('kept in this browser', async () => (await film(member))?.local, LONG * 2)
     await closeAll(member)
 
     // Read access to the copy is withdrawn (a permission the browser has taken back): it can't be checked, so it isn't played, and
-    // nothing is streamed over it. Watch now still streams, as it's authorized.
+    // nothing is streamed over it.
     await member.evaluate(() => {
       const read = FileSystemFileHandle.prototype.getFile
       FileSystemFileHandle.prototype.getFile = function () { if (window.__denied) throw new DOMException('Read access was taken back', 'NotAllowedError'); return read.call(this) }
@@ -73,9 +62,6 @@ run(async person => {
     await until("the copy can't be checked, and it says so", async () => (await said(member)).includes('check the copy kept here'), LONG)
     check('and it is not played', !(await film(member)))
     silent(t, 'a copy that can\'t be read')
-    await choice(member, 'Watch now').click()
-    await until('Watch now streams it', async () => t.media.includes('use=stream') && videoOf(t, ITEM).length > 0, LONG * 2)
-    streamed(t, 'with read access withdrawn')
     await closeAll(member)
     await member.evaluate(() => { window.__denied = false })
 
@@ -88,28 +74,22 @@ run(async person => {
     })
     reset(t)
     await tile(member, 'bars.webm')
-    await until('evicted: it is not kept, and says so', async () => (await said(member)).includes('Not kept in this browser'), LONG)
+    await until('evicted: it is not kept, and says so', () => choice(member, 'Keep in this browser').isVisible(), LONG)
     check('its record goes too', JSON.stringify(await kept(member)) === '{"files":0,"records":0}', await kept(member))
     silent(t, 'an evicted copy')
-    // A signed link is the same URL for a second (its date is to the second), and the player may still hold the last one's bytes:
-    // the stream starts in a later second, so that it's asked of the bucket.
-    await new Promise(r => setTimeout(r, 1100))
-    await choice(member, 'Watch now').click()
-    await until('Watch now streams it', async () => t.media.includes('use=stream') && videoOf(t, ITEM).length > 0, LONG * 2)
-    streamed(t, 'after an eviction')
     await closeAll(member)
   }
 
-  // Trashed while its choices are up: Watch now is refused, with nothing from the bucket, and the video is gone from the page.
+  // Trashed while its choices are up: Keep in this browser is refused, with nothing from the bucket, and the video is gone from the page.
   reset(t)
   await tile(member, 'bars.webm')
-  await until('its choices come up, with Watch now', () => choice(member, 'Watch now').isVisible(), LONG)
+  await until('its choices come up, with Keep in this browser', () => choice(member, 'Keep in this browser').isVisible(), LONG)
   sql(`UPDATE vault.items SET deleted_at = now() WHERE id = '${ITEM}'`)
   reset(t)
-  await choice(member, 'Watch now').click()
+  await choice(member, 'Keep in this browser').click()
   await refused(member)
-  silent(t, 'once trashed, Watch now is refused')
-  check('and Vault answered the stream with no video', t.statuses.some(([q, s]) => q === 'use=stream' && s === 404), t.statuses)
+  silent(t, 'once trashed, Keep in this browser is refused')
+  check('and Vault answered the stream with no video', t.statuses.some(([q, s]) => q === 'use=save' && s === 404), t.statuses)
   sql(`UPDATE vault.items SET deleted_at = NULL WHERE id = '${ITEM}'`)
   await member.reload()
   await until('back on the timeline', has(member, 'bars.webm'), LONG * 2)
@@ -121,7 +101,7 @@ run(async person => {
     await tile(member, 'bars.webm')
     await until('its choices come up', () => choice(member, 'Keep in this browser').isVisible(), LONG)
     await choice(member, 'Keep in this browser').click()
-    await until('kept again', async () => (await said(member)).includes('Kept in this browser'), LONG * 2)
+    await until('kept again', async () => (await film(member))?.local, LONG * 2)
     await closeAll(member)
 
     let stale = true
@@ -132,12 +112,9 @@ run(async person => {
     })
     reset(t)
     await tile(member, 'bars.webm')
-    await until('a new version: it is not kept, and says so', async () => (await said(member)).includes('Not kept in this browser'), LONG)
+    await until('a new version: it is not kept, and says so', () => choice(member, 'Keep in this browser').isVisible(), LONG)
     check('and the copy of the old version is left alone', (await kept(member)).files === 1, await kept(member))
     silent(t, 'a copy of another version')
-    await choice(member, 'Watch now').click()
-    await until('Watch now streams the new version', async () => t.media.includes('use=stream') && videoOf(t, ITEM).length > 0, LONG * 2)
-    streamed(t, 'of the new version')
     await closeAll(member)
     stale = false
 
@@ -145,12 +122,10 @@ run(async person => {
     reset(t)
     await tile(member, 'bars.webm')
     await until('it plays its copy', async () => (await film(member))?.local, LONG * 2)
-    await member.locator('#film button.more').click()
-    await member.locator('#film .more-sheet button', { hasText: 'Save to device' }).click()
-    await until('the copy is offered', () => choice(member, 'Play saved copy').isVisible(), LONG)
+    await closeAll(member)
     sql(`UPDATE vault.items SET deleted_at = now() WHERE id = '${ITEM}'`)
     reset(t)
-    await choice(member, 'Play saved copy').click()
+    await tile(member, 'bars.webm')
     await refused(member)
     silent(t, 'a copy of a trashed video is not played')
     sql(`UPDATE vault.items SET deleted_at = NULL WHERE id = '${ITEM}'`)
@@ -158,7 +133,7 @@ run(async person => {
     await until('back on the timeline', has(member, 'bars.webm'), LONG * 2)
   }
 
-  // A named recipient. Opened, nothing streams. Watch now is refused once the invitation is revoked, and a fresh page says so.
+  // A named recipient. Opened, nothing streams. Keep in this browser is refused once the invitation is revoked, and a fresh page says so.
   sql(`INSERT INTO vault.video_grants (id, item_id, recipient, made_by, made_at, expires_at) VALUES
     ('${GRANT}', '${ITEM}', '${RECIPIENT}', '${MEMBER}', now(), now() + interval '1 hour')`)
   const bo = await person('vault', RECIPIENT, `/watch/${GRANT}`)
@@ -166,17 +141,18 @@ run(async person => {
   await bq.goto(bo.site + `/watch/${GRANT}`)
   await until('their page offers Watch', async () => !(await bq.locator('#watch').isDisabled()), LONG * 2)
   silent(bt, 'a recipient opening a video, not kept')
-  await bq.locator('#save').click()
-  await until('their choices come up, with Watch now', () => choice(bq, 'Watch now').isVisible(), LONG)
+  await require('./lib/keeping.cjs').playerStorage(bq)
+  await bq.locator('#watch').click()
+  await until('their choices come up, with Keep in this browser', () => choice(bq, 'Keep in this browser').isVisible(), LONG)
   sql(`UPDATE vault.video_grants SET revoked_at = now() WHERE id = '${GRANT}'`)
   reset(bt)
-  await choice(bq, 'Watch now').click()
+  await choice(bq, 'Keep in this browser').click()
   await until('access has ended: Watch and Save are off', async () => (await bq.locator('#status').textContent()).includes('Access to this video has ended') &&
     await bq.locator('#watch').isDisabled(), LONG * 2)
-  silent(bt, 'once revoked, Watch now is refused')
+  silent(bt, 'once revoked, Keep in this browser is refused')
   // The player it stopped is taken off the page when its close event comes round.
-  await until('and Save is off too, with no film left on the page', async () => await bq.locator('#save').isDisabled() && !(await film(bq)), LONG)
-  const refusedLink = await bo.request.get(`${bo.site}/api/vault/received/${GRANT}/media?use=stream`)
+  await until('and Save is off too, with no film left on the page', async () => await bq.locator('#watch').isDisabled() && !(await film(bq)), LONG)
+  const refusedLink = await bo.request.get(`${bo.site}/api/vault/received/${GRANT}/media?use=save`)
   check('the refused link is an empty 404', refusedLink.status() === 404 && (await refusedLink.text()) === '', refusedLink.status())
 
   // A fresh page of the revoked invitation is the same empty 404 as one that never was: no page, nothing to watch or save.

@@ -105,11 +105,23 @@ pub fn vault_shared(config: Config, req: http.Request, route: u32, token: str) -
     let found = try shared_item(if share_token_shape(token) { share_hash(token) } else { "" })
     let .Ok(item) = found else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
     let .Some((id, kind, name)) = item else { return shared_page(404, "This link has expired.") }
-    if route == VAULT_SHARED { return shared_page(200, shared_body(token, kind, name)) }
+    if route == VAULT_SHARED {
+        if kind == "video" { return received_answer(watch_page(config, "Shared video")) }
+        return shared_page(200, shared_body(token, name))
+    }
     if route == VAULT_SHARED_CUTS {
         if kind != "video" { return shared_page(404, "No video.") }
         let reply = video_cuts(id, "", "") ?? return shared_page(503, "Try again later.")
         return reply.with_header("Cache-Control", "private, no-store").with_header("Referrer-Policy", "no-referrer")
+    }
+    if kind == "video" {
+        let .Some(want) = media_use(asked(query_of(req), "use")) else { return received_answer(http.Response.status(400)) }
+        let found_file = member_file(id) ?? return received_answer(http.Response.status(503))
+        let .Some(file) = found_file else { return received_answer(http.Response.status(404)) }
+        // A public copy belongs only to this link. Never persist the bearer token in browser storage.
+        return media_reply(config, file, "public:${share_hash(token)}", .None, SHARED_FILE_SECONDS, want) catch {
+            Refusal { status, .. } => received_answer(http.Response.status(status)),
+        }
     }
     let .Some(bucket) = config.bucket else { return shared_page(503, "This can't be opened just now. Try again in a while.") }
     let key = "vault/originals/$id"
@@ -129,12 +141,10 @@ priv fn shared_item(hash: str) -> Option<(str, str, str)> needs { Db } fails { D
     .Some((text_at(found.rows[0], 0), text_at(found.rows[0], 1), text_at(found.rows[0], 2)))
 }
 
-/// The photo or video, and a Download link: nothing about the vault, its people or anything else in it.
-pub fn shared_body(token: str, kind: str, name: str) -> str {
+/// Photos retain their original and download link.
+pub fn shared_body(token: str, name: str) -> str {
     let file = "/s/$token/file"
-    let shown = if kind == "video" {
-        "<link rel=\"stylesheet\" href=\"/next/theme.css\"><link rel=\"stylesheet\" href=\"/next/cuts.css\"><video controls playsinline preload=metadata src=\"$file\"></video><div id=\"cuts\"></div><script type=\"module\" src=\"/next/public-cuts.js\"></script>"
-    } else { "<img src=\"$file\" alt=\"${escaped(name)}\">" }
+    let shown = "<img src=\"$file\" alt=\"${escaped(name)}\">"
     "$shown<a href=\"$file?download=1\" download>Download</a>"
 }
 

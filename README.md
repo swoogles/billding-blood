@@ -372,7 +372,7 @@ but the list answers 423. Agents (MCP) have no way in.
 
 Originals go straight from the phone to the bucket at `vault/originals/<id>`, resumably over 8 MiB, and are never written
 again; `web/thumbs.js` makes each one's thumbnail on the phone (`vault/thumbs/<id>.jpg`). The timeline shows thumbnails by month
-through links that last ten minutes; a photo opens from its original, a video streams from it (`stream: true` above). A part of
+through links that last ten minutes; a photo opens from its original, a video plays from a browser copy. A part of
 a video can be saved as a clip of its own (`server/vault_clips.blood`, on the shared clip cutter). "Take photo or video" uses
 the camera; photos and videos shared from another app arrive through the share target (`"share": "files"`).
 
@@ -385,14 +385,16 @@ that cut; it still includes the original and every other cut. A revision check p
 The sharing badge on a video opens its active invitations and public links without loading the video. **Share**
 in the player shows the same list. Each can be stopped individually. The recipient sees the full video.
 
-**Keep in this browser** saves a verified copy for one browser and account. After a fresh access check, playback
-and downloads use that copy across releases. New videos use multipart completion even for a single part. Finished
-clips qualify too. Older direct uploads have no verified version; **Download** saves a separate file that can be
-selected again. Signing out clears browser copies. Revocation can't recall exported files or already issued URLs.
+Opening a video checks access and verifies the saved copy. If it needs saving, **Keep in this browser** confirms
+the size before any video transfer. Playback starts when the copy is ready. New videos use multipart completion
+even for a single part. Finished clips qualify too. Older direct uploads lack a stable version and stay in the tab only.
+Copies belong to one browser and account or public link. Signing out clears browser copies. Revocation stops future
+opens; it can't recall saved bytes or stop an already open player. Video requires writable browser storage (OPFS,
+IndexedDB and Web Locks). Use a regular window in a current browser, including Safari 26 or newer.
 
 Vault shares one item at a time (`server/vault_shares.blood`): a link to `/s/<token>` for a week, keeping only the token's
-SHA-256, that anyone can open without signing in. Its page shows the photo or video and a Download link, nothing else, and
-`/s/<token>/file` sends them to a bucket link signed for five minutes (`Bucket.download_at` signs the name to save as).
+SHA-256, that anyone can open without signing in. Photos have a Download link. Videos use the same save and play
+flow with read-only cuts. `/s/<token>/file` redirects for photos and returns a media descriptor for videos.
 "Shared links" lists every link still working, and anyone in the vault can stop one.
 Delete puts an item in the trash (`server/vault_trash.blood`): off the timeline, its links stopped for good, restorable for 30
 days. After that the next listing of the vault or its trash removes its files and row, at most once an hour (`Shelf.claim`),

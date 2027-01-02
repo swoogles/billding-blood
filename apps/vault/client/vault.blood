@@ -199,10 +199,10 @@ pub struct Action { pub key: str, pub label: str }
 @derive(std.Json)
 pub struct LinkToShare { pub link: str, pub title: str }
 
-/// A video for web/film.js, streamed from the bucket by short links and never kept on the device.
+/// A video and the descriptor used to check its browser copy.
 @derive(std.Json)
 pub struct Film {
-    pub key: str, pub version: str, pub path: str, pub title: str, pub link: str = "", pub stream: bool = true, pub about: str,
+    pub key: str, pub version: str, pub path: str, pub title: str, pub link: str = "", pub about: str,
     pub before: bool, pub after: bool, pub actions: Vec<Action>, pub tools: Vec<Action>,
 }
 
@@ -474,7 +474,7 @@ priv fn State.extend(mut s: State, items: Vec<Item>) {
     for item in items { if !(s.known.items.any { had => had.id == item.id }) { s.known.items.push(item.clone()) } }
 }
 
-/// Opens item `i`: a photo in the photo viewer, from a link to its original, or a video in the player, streamed.
+/// Opens item `i`: a photo from its original, or a video from its browser copy.
 pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
     let .Some(item) = s.known.items.get_cloned(i) else { return }
     let tools = video_tools()
@@ -483,7 +483,7 @@ pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
         s.viewer = .Film(item.id.clone())
         let id = item.id.clone()
         // Its link is renewed by asking `/media` again, as the player does when one runs out (V08).
-        s.bridge.film.again(std.json.encode(Film { key: "vault-$id", version: id.clone(), path: "$ITEMS/$id/media?use=stream", title: item.title(), about: item.about(),
+        s.bridge.film.again(std.json.encode(Film { key: "vault-$id", version: id.clone(), path: "$ITEMS/$id/media", title: item.title(), about: item.about(),
             before: i > 0, after: i + 1 < s.known.items.len(), actions: [Action { key: "clip", label: "Save as new clip" }], tools }))
     } else {
         if s.viewer is .Film(_) { s.bridge.film.again("") }
@@ -496,7 +496,7 @@ pub fn State.show(mut s: State, i: u64, mut c: web.Cmds<Msg>) {
 pub fn viewer_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "delete", label: "Delete" }] }
 
 /// What a video's viewer offers: sharing, keeping a copy on this device (keep.js, V13), then deleting.
-pub fn video_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "save", label: "Save to device" }, Action { key: "delete", label: "Delete" }] }
+pub fn video_tools() -> Vec<Action> { [Action { key: "share", label: "Share" }, Action { key: "remove-copy", label: "Remove copy" }, Action { key: "delete", label: "Delete" }] }
 
 /// Sends the files adapter.js holds under `handle`, as originals.
 priv fn State.send(mut s: State, handle: str, about: str) {
@@ -575,7 +575,7 @@ priv fn State.heard(mut s: State, t: Told, mut c: web.Cmds<Msg>) {
             if t.body == "shown" { s.ask = if s.link_invited { .Invited(s.link.clone()) } else { .Copy(s.link.clone()) } }
             else if t.body == "copied" { s.say("Link copied. ${s.link_about}") }
         },
-        // A video's descriptor (or its stream) was refused as keep.js asked for it: locked, signed out, or no longer there.
+        // A video's descriptor was refused: locked, signed out, or no longer there.
         "media" => {
             if t.status == 423 { s.lock_up(); s.has_passkey = true }
             else if t.status == 401 { s.lock_up(); s.load = .SignedOut }

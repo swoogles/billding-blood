@@ -11,15 +11,14 @@ pub const VAULT_MEDIA: u32 = 1532
 /// remain for the links already out, and whatever was read from them by then can outlast it too.
 priv const MEDIA_SECONDS: u64 = 300
 
-/// What `?use=` asks for: the metadata alone, a link to stream, a link to save (a range GET), or one to download.
+/// Metadata, a resumable save, or a whole download for older uploads.
 @derive(Copy)
-pub enum MediaUse { Look, Stream, Save, Download }
+pub enum MediaUse { Look, Save, Download }
 
 /// Any other value is refused.
 pub fn media_use(raw: str) -> Option<MediaUse> {
     match raw {
         "" => .Some(.Look),
-        "stream" => .Some(.Stream),
         "save" => .Some(.Save),
         "download" => .Some(.Download),
         _ => .None,
@@ -100,14 +99,14 @@ pub fn media_reply(config: Config, file: MediaFile, who: str, until: Option<str>
 
 /// A member's descriptor for one original, once `answer_vault` has checked the unlock. Opening it asks for metadata only.
 pub fn vault_media(config: Config, req: http.Request, id: str, who: str) -> http.Response needs { Db, std.sys.Clock } fails { DbFailed, Refusal } {
-    let .Some(want) = media_use(asked(query_of(req), "use")) else { fail asks("Choose stream, save or download, or leave it out.") }
+    let .Some(want) = media_use(asked(query_of(req), "use")) else { fail asks("Choose save or download, or leave it out.") }
     if !is_uuid(id) { fail no_such("item") }
     let .Some(file) = member_file(id)? else { fail no_such("item") }
     media_reply(config, file, who, .None, MEDIA_SECONDS, want)?
 }
 
 /// The original with `id`, unless it's in the trash or gone.
-priv fn member_file(id: str) -> Option<MediaFile> needs { Db } fails { DbFailed } {
+fn member_file(id: str) -> Option<MediaFile> needs { Db } fails { DbFailed } {
     let found = Db.query("vault-media-item", """
         SELECT id, name, mime, bytes, width, height, seconds, multipart_complete::int,
                EXISTS (SELECT 1 FROM vault.clips c WHERE c.id = i.id AND c.source_id = i.clip_of AND c.state = 'ready')::int

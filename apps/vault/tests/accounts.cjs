@@ -3,7 +3,7 @@
 // by its own relist, which a clip being made sets to every five seconds, so the lock is heard at once. Then an account's copies are
 // never shown to the next one: Vault won't change accounts on a browser without a sign-out (it asks for one first), and a sign-out
 // clears every copy this browser keeps (V13), so the account that signs in after sees none. Chromium keeps copies; WebKit checks the
-// lock (streamed, so there's no object URL to let go of) and has no copies to switch between.
+// lock with a tab-only copy.
 //   node apps/vault/build.mjs && PLAYWRIGHT=… node apps/vault/tests/accounts.cjs     (BROWSER=webkit)
 const crypto = require('crypto')
 const { HOME, has, press } = require('../../../e2e/next.cjs')('vault')
@@ -55,17 +55,23 @@ run(async person => {
     await tile(member, 'bars.webm')
     await until('its choices come up', () => choice(member, 'Keep in this browser').isVisible(), LONG)
     await choice(member, 'Keep in this browser').click()
-    await until('kept in this browser', async () => (await said(member)).includes('Kept in this browser'), LONG * 2)
+    await until('saved and playing', () => playing(member), LONG * 2)
     await closeAll(member)
     check('one copy kept, for Ana alone', JSON.stringify(await kept(member)) === '{"files":1,"records":1}', await kept(member))
   }
 
-  // Played: from the copy in Chromium, streamed in WebKit.
+  // Both play a complete local copy.
   await tile(member, 'bars.webm')
-  if (WEBKIT) await choice(member, 'Watch now').click()
+  if (WEBKIT) {
+    await until('storage requirements are explained', async () => (await said(member)).includes('Safari 26'), LONG)
+    await closeAll(member)
+    await require('./lib/keeping.cjs').playerStorage(member)
+    await tile(member, 'bars.webm')
+    await choice(member, 'Keep in this browser').click()
+  }
   await until('it plays', async () => (await film(member)) && await playing(member), LONG * 2)
   await member.evaluate(() => { window.__video = document.querySelector('#film video') })
-  check(WEBKIT ? 'it plays, streamed' : 'it plays from its copy', (await film(member)).local === !WEBKIT, await film(member))
+  check('it plays from its copy', (await film(member)).local, await film(member))
   const before = t.media.length
 
   // Locked from the server. The page is told by its relist, which the clip keeps at five seconds: the player is let go of, and so is
@@ -79,7 +85,7 @@ run(async person => {
     made: window.__urls.made, let_go: window.__urls.let_go,
   }))
   check('its video is off the page, with no source, and paused', !released.connected && released.src === '' && released.paused, released)
-  check(WEBKIT ? 'no object URL was made, so none is left' : 'every object URL it made is let go of', WEBKIT ? released.made.length === 0 :
+  check('every object URL it made is let go of',
     released.made.length >= 1 && released.made.every(u => released.let_go.includes(u)), released)
   check('nothing was streamed or asked of the bucket once locked', t.media.length === before && (await member.locator('video').count()) === 0)
 
@@ -94,11 +100,10 @@ run(async person => {
     check('signing out clears every copy this browser kept', await nothingKept(member), await kept(member))
 
     await signInAs(member, RECIPIENT, `/watch/${GRANT}`)
-    await until("Bo's page offers Save", async () => (await member.locator('#save').textContent()).includes('Save to device'), LONG * 2)
-    await member.locator('#save').click()
+    await member.locator('#watch').click()
     await until("Bo's choices come up", () => choice(member, 'Keep in this browser').isVisible(), LONG)
     check("Bo has none of Ana's copies: nothing to play, and the choices say it isn't kept", await choice(member, 'Play saved copy').count() === 0 &&
-      (await said(member)).includes('Not kept in this browser') && await nothingKept(member), await said(member))
+      (await said(member)).includes('mobile data') && await nothingKept(member), await said(member))
     await closeAll(member)
   }
 
