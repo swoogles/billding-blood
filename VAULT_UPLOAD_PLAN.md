@@ -58,14 +58,15 @@ Three costs in `sendParts` today:
 | ID | State | Needs | Role | Areas | Owner/branch | Evidence or next action |
 |---|---|---|---|---|---|---|
 | U1 | DONE | - | lead | upload-stats,share-in | vault-upload-metrics | Telemetry shipped with the plan: vault.upload_stats (V8), vault-upload log lines, share-in outcomes and share-in-died. U2 next. |
-| U2 | CLAIMED | U1 | lead | bench | lead/plan-vault-upload-U2 | Opus lead: create test bucket, bench script, baseline |
+| U2 | DONE | U1 | lead | bench | lead/plan-vault-upload-U2 | `tools/vault_bench.cjs`; baseline in the log. One PUT stream is 92% of this uplink; saves 62% of a GET |
 | U3 | OPEN | U2 | worker | upload-client,upload-server | - | Send parts three or four at a time |
 | U4 | OPEN | U3 | worker | upload-client,upload-server | - | Sign many parts per request |
 | U5 | OPEN | U4 | worker | upload-client,upload-server | - | Hash while sending |
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
-| U7 | CLAIMED | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Haiku worker: probe 1–19 GB shares in Chromium |
+| U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
 | U9 | OPEN | U2 | worker | save-client | - | Read several ranges at once when saving |
-| U8 | OPEN | U6,U7 | lead | docs | - | Publish measured numbers and watch production |
+| U10 | OPEN | U7 | worker | share-in | - | Tell a share too big for the share sheet to use Add |
+| U8 | OPEN | U6,U7,U10 | lead | docs | - | Publish measured numbers and watch production |
 
 ### U1 — Review and ship the telemetry branch
 Branch `vault-upload-metrics` (worker, see log). It adds (`migrations/vault/V8__upload_stats.sql`, V6 was taken; `vault.upload_stats`: bytes, parts, checked_ms, ticket_ms, put_ms, sessions, began/finished, browser),
@@ -136,6 +137,15 @@ sink's slice files (`web/local-media.js`); don't change its on-disk layout. Pick
 interruption with several in flight resumes only missing slices; bucket counters show no slice read
 twice), `e2e/local_media.cjs`, V `vault/save` and `vault/replay`.
 
+### U10 — Tell a share too big for the share sheet to use Add
+U7 found Chromium's share worker gets a file past about 2.1 GB as 0 bytes (and dies near 19 GB); the worker now refuses such
+a share as `failed`, which says only "couldn't be kept on this device". Give it its own reason: in `web/parts/share-in.js`
+an empty named file becomes `why=carry` (outcome `carry` in the log), and the Vault page (apps/vault/client, beside `big`,
+`room`, `failed`) says the share sheet can't carry a file that big here and to open Vault and use Add, which has no such
+limit. The `reading` marker's `bytes` is 0 when Chromium gives no Content-Length: send `null` and have the died report say
+"size unknown" instead of "0 bytes" (server/trouble.blood or wherever `share-in-died` detail is made). V: `vault/share_in`
+in both browsers (the stood-in empty form data case now expects `carry` and its words). Keep Blood and JS comment style.
+
 ### U8 — Publish measured numbers and watch production
 Update README's Vault section with U2/U6 numbers, uploads and saves, and what the stats record. Read production's
 `vault.upload_stats` and `fly logs | grep -E 'vault-upload|vault-save|share-in'` for the family's real phone uploads;
@@ -164,3 +174,28 @@ bucket_transfer and media_transfer in both browsers, all good.
 
 2027-01-01 · U2 OPEN → CLAIMED · lead, plan-vault-upload-U2 from bc35860. U7 OPEN → CLAIMED ·
 `claude-agent/haiku`, plan-vault-upload-U7 from bc35860. Next: lead builds the bench; worker probes share-in.
+
+2027-01-02 · U2 CLAIMED → DONE on landing · lead, plan-vault-upload-U2 0c0f148. Test bucket
+`bb-upload-bench-…` (org personal, no default permissions, not attached to any app; credentials in a private file outside the
+repository; managed CORS rule applied). `tools/vault_bench.cjs`: the real Vault page in Chromium, a local server on :8090,
+synthetic videos (colour bars + random bytes), stats from `vault.upload_stats`. Run
+`SIZES=1,1,1,3 CHECK_ONLY=1,3,5 THROTTLED=1,3` (lead's call: one 3 GB and no 5 GB full runs, since at this uplink the full
+matrix is ~3 h of upload and MB/s was flat across sizes). Ceilings from this Mac on home Wi-Fi: one 1 GiB PUT 2.6 MB/s,
+`aws s3 cp` multipart (10 streams) 2.7 MB/s, one GET 18.1 MB/s; production `/__health` round trip 0.33–0.53 s fresh.
+Uploads (wall, MB/s): 1 GB 433 s 2.31, 416 s 2.40, 412 s 2.43; 3 GB 1232 s 2.43. Check 1.05 s/GB (3.4 s for 3 GB), ticket
+0.45–1.4 s in all (0.1–0.2% of time against the local server; production's round trip makes it ~3–10% of a 3.2 s part), PUT
+the rest. Check only: 1 GB 1.8 s, 3 GB 3.9 s, 5 GB 6.1 s; CPU 4× slower 1 GB 2.9 s, 3 GB 6.1 s (native SHA-256, so throttling
+barely shows; real phones come from U1 telemetry). Saves (Keep in this browser, 1 GB): 80.7 s 12.4 MB/s, 89.5 s 11.2, 90.9 s
+11.0, against an 18.1 MB/s GET. The 3 GB save was not measured: a test browser's context keeps ~4 GB for a site and a save
+first asks for twice its size free; the bench now stands in for the estimate (saves up to ~3 GB) and stops on "isn't room".
+Reading: on this link one stream already fills the uplink, so U3's gain will show on faster or higher-latency links, not
+here; U9 has the clearest headroom. Bucket stays for U6. Local `billding_blood` lacks the vault schema: run tests and ship
+with `DB_FROM=` a fresh `./local-db.sh <name>` (U7's worker found the same).
+
+2027-01-02 · U7 CLAIMED → DONE on landing · plan-vault-upload-U7 d06d739, Haiku, Opus review.
+`apps/vault/tests/share_in_big.cjs` probe (SIZES GB, default 0.2, not in a suite). Chromium, 64 GB Mac: 1 GB kept 1.1 s,
+peak 1.2–1.7 GB RSS; 2.1 GB kept whole; 2.14–10 GB the file reached the worker as 0 bytes and was "kept" empty (peak 4–11 GB
+RSS); 19 GB the worker died (page crashed; share-in-died reported on next load). Chromium gives the worker no Content-Length
+for a navigation form POST, so refusing before `formData()` is impossible. Fix: a named empty file is refused as `failed`,
+nothing kept; V case with stood-in empty form data. share_in Chromium 40 ok, WebKit 15 ok; worker's ship check READY. U10
+opened for a clearer reason and for the died report's "0 bytes".
