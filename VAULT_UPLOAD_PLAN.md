@@ -65,7 +65,7 @@ Three costs in `sendParts` today:
 | U6 | OPEN | U5,U9 | lead | bench | - | Measure again, set defaults, delete the bucket |
 | U7 | DONE | U1 | worker | share-in | haiku/plan-vault-upload-U7 | Chromium empties a shared file past ~2.1 GB, dies at 19 GB; now refused as failed. U10 next |
 | U9 | CLAIMED | U2 | worker | save-client | haiku/plan-vault-upload-U9 | Haiku worker: PARALLEL 4 range GETs, save-stats |
-| U10 | CLAIMED | U7 | worker | share-in | haiku/plan-vault-upload-U10 | Haiku worker: `carry` reason and size unknown |
+| U10 | DONE | U7 | worker | share-in | haiku/plan-vault-upload-U10 | `why=carry` says to use Add; a died share with no Content-Length says size unknown |
 | U8 | OPEN | U6,U7,U10 | lead | docs | - | Publish measured numbers and watch production |
 
 ### U1 — Review and ship the telemetry branch
@@ -203,3 +203,10 @@ opened for a clearer reason and for the died report's "0 bytes".
 2027-01-02 · U2, U7 and the tracker landed one at a time: 095a1e1 v418, 4bbb2b4 v419, 7b11681 v420, health 200 (the batch
 stopped on `vault/save` alone, the load flake U1 saw; each passed by itself, 121 suites). U3 and U9 OPEN → CLAIMED from
 bc35860, U10 OPEN → CLAIMED from 7b11681, all `claude-agent/haiku`. Next: review each as it returns.
+
+2027-01-02 · U10 CLAIMED → DONE on landing · plan-vault-upload-U10 fe71baf, Haiku, Opus review. A named empty shared file is
+refused as `carry` ("the share sheet can't carry a file this big here. Open Vault and use Add instead"); the reading marker keeps
+bytes null without Content-Length and the died report says "size unknown". Blood client 21/21, share_in Chromium 40 ok and
+WebKit good, worker's ship check READY (highway, vault/share_in flaky once). The worker dropped another run's ship databases
+while cleaning up (likely U3's check); U3's worker was told to rerun if its check failed on that. U9 REVIEW → back to worker:
+`node e2e/all.cjs vault/save` fails 3/3 on its branch (a denied or stopped save leaves a copy) and passes 3/3 on main.
